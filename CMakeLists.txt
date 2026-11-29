@@ -647,8 +647,10 @@ file(GLOB_RECURSE JAVA22_SRC_FILES src/main/java22/org/duckdb/*.java)
 set(JAVAC22 "")
 if(Java_VERSION_MAJOR GREATER_EQUAL 22)
   set(JAVAC22 ${Java_JAVAC_EXECUTABLE})
+  set(JAVA22_RELEASE ${Java_VERSION_MAJOR})
 elseif(DEFINED ENV{JAVA22_HOME})
   set(JAVAC22 "$ENV{JAVA22_HOME}/bin/javac${CMAKE_EXECUTABLE_SUFFIX}")
+  set(JAVA22_RELEASE 22)
   set(JAR22 "$ENV{JAVA22_HOME}/bin/jar${CMAKE_EXECUTABLE_SUFFIX}")
 endif()
 if(NOT JAR22)
@@ -661,7 +663,7 @@ if(JAVAC22 AND JAVA22_SRC_FILES AND EXISTS "${JAVAC22}")
     DEPENDS duckdb_jdbc_nolib ${JAVA22_SRC_FILES}
     COMMAND ${CMAKE_COMMAND} -E remove_directory java22/classes
     COMMAND ${CMAKE_COMMAND} -E make_directory java22/classes
-    COMMAND ${JAVAC22} --release 22 -encoding utf-8 -g -Xlint:-restricted,-try -cp duckdb_jdbc_nolib.jar -d java22/classes
+    COMMAND ${JAVAC22} --release ${JAVA22_RELEASE} -encoding utf-8 -g -Xlint:-restricted,-try -cp duckdb_jdbc_nolib.jar -d java22/classes
             ${JAVA22_SRC_FILES}
     COMMAND ${CMAKE_COMMAND} -E touch java22/classes.stamp)
   add_custom_target(duckdb_jdbc_java22 DEPENDS java22/classes.stamp)
