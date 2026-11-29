@@ -638,6 +638,41 @@ add_jar(duckdb_jdbc_nolib ${JAVA_SRC_FILES} META-INF/services/java.sql.Driver
         GENERATE_NATIVE_HEADERS duckdb-native)
 add_jar(duckdb_jdbc_tests ${JAVA_TEST_FILES} INCLUDE_JARS duckdb_jdbc_nolib)
 
+# Java 22+ implementation of the bindings: the C API of the native library is called directly with the Foreign
+# Function and Memory API, without JNI. The classes are packed into the multi-release jars (META-INF/versions/22),
+# they are compiled with JDK 22+ (the JDK of the build or the one of JAVA22_HOME), the rest of the driver is compiled
+# for the oldest JDK. The jars have no such classes if there is no JDK 22+.
+
+file(GLOB_RECURSE JAVA22_SRC_FILES src/main/java22/org/duckdb/*.java)
+set(JAVAC22 "")
+if(Java_VERSION_MAJOR GREATER_EQUAL 22)
+  set(JAVAC22 ${Java_JAVAC_EXECUTABLE})
+  set(JAVA22_RELEASE ${Java_VERSION_MAJOR})
+elseif(DEFINED ENV{JAVA22_HOME})
+  set(JAVAC22 "$ENV{JAVA22_HOME}/bin/javac${CMAKE_EXECUTABLE_SUFFIX}")
+  set(JAVA22_RELEASE 22)
+  set(JAR22 "$ENV{JAVA22_HOME}/bin/jar${CMAKE_EXECUTABLE_SUFFIX}")
+endif()
+if(NOT JAR22)
+  set(JAR22 ${Java_JAR_EXECUTABLE})
+endif()
+if(JAVAC22 AND JAVA22_SRC_FILES AND EXISTS "${JAVAC22}")
+  message(STATUS "Java 22 bindings are compiled with ${JAVAC22}")
+  add_custom_command(
+    OUTPUT java22/classes.stamp
+    DEPENDS duckdb_jdbc_nolib ${JAVA22_SRC_FILES}
+    COMMAND ${CMAKE_COMMAND} -E remove_directory java22/classes
+    COMMAND ${CMAKE_COMMAND} -E make_directory java22/classes
+    COMMAND ${JAVAC22} --release ${JAVA22_RELEASE} -encoding utf-8 -g -Xlint:-restricted,-try -cp duckdb_jdbc_nolib.jar -d java22/classes
+            ${JAVA22_SRC_FILES}
+    COMMAND ${CMAKE_COMMAND} -E touch java22/classes.stamp)
+  add_custom_target(duckdb_jdbc_java22 DEPENDS java22/classes.stamp)
+  set(JAVA22_ENABLED TRUE)
+else()
+  message(STATUS "No JDK 22+ is found (set JAVA22_HOME), the jars will have no Java 22 bindings")
+  set(JAVA22_ENABLED FALSE)
+endif()
+
 
 # main shared lib compilation
 
@@ -659,8 +694,6 @@ if(JEMALLOC_ENABLED)
 endif()
 
 add_library(duckdb_java SHARED
-  src/jni/arrow.cpp
-  src/jni/bindings_appender.cpp
   src/jni/bindings_common.cpp
   src/jni/bindings_data_chunk.cpp
   src/jni/bindings_logical_type.cpp
@@ -669,16 +702,15 @@ add_library(duckdb_java SHARED
   src/jni/bindings_table_function.cpp
   src/jni/bindings_table_function_bind.cpp
   src/jni/bindings_table_function_init.cpp
+  src/jni/arrow_export.cpp
+  src/jni/bindings_v2.cpp
   src/jni/bindings_validity.cpp
   src/jni/bindings_vector.cpp
   src/jni/bindings_value.cpp
   src/jni/capi_v2.cpp
-  src/jni/config.cpp
   src/jni/duckdb_java.cpp
-  src/jni/functions.cpp
   src/jni/holders.cpp
   src/jni/refs.cpp
-  src/jni/types.cpp
   src/jni/util.cpp
   ${DUCKDB_SRC_FILES})
 
@@ -764,14 +796,29 @@ set_target_properties(duckdb_java PROPERTIES PREFIX "lib")
 
 # JAR packing
 
-add_custom_command(
-  OUTPUT dummy_jdbc_target
-  DEPENDS duckdb_java duckdb_jdbc_nolib duckdb_jdbc_tests
-  COMMAND ${CMAKE_COMMAND} -E copy
-          duckdb_jdbc_nolib.jar
-          duckdb_jdbc.jar
-  COMMAND ${Java_JAR_EXECUTABLE} uf duckdb_jdbc.jar -C
-          $<TARGET_FILE_DIR:duckdb_java> $<TARGET_FILE_NAME:duckdb_java>)
+if(JAVA22_ENABLED)
+  add_custom_command(
+    OUTPUT dummy_jdbc_target
+    DEPENDS duckdb_java duckdb_jdbc_nolib duckdb_jdbc_tests duckdb_jdbc_java22
+    COMMAND ${CMAKE_COMMAND} -E copy
+            duckdb_jdbc_nolib.jar
+            duckdb_jdbc_nolib_mr.jar
+    COMMAND ${JAR22} uf duckdb_jdbc_nolib_mr.jar --release 22 -C java22/classes .
+    COMMAND ${CMAKE_COMMAND} -E copy
+            duckdb_jdbc_nolib_mr.jar
+            duckdb_jdbc.jar
+    COMMAND ${Java_JAR_EXECUTABLE} uf duckdb_jdbc.jar -C
+            $<TARGET_FILE_DIR:duckdb_java> $<TARGET_FILE_NAME:duckdb_java>)
+else()
+  add_custom_command(
+    OUTPUT dummy_jdbc_target
+    DEPENDS duckdb_java duckdb_jdbc_nolib duckdb_jdbc_tests
+    COMMAND ${CMAKE_COMMAND} -E copy
+            duckdb_jdbc_nolib.jar
+            duckdb_jdbc.jar
+    COMMAND ${Java_JAR_EXECUTABLE} uf duckdb_jdbc.jar -C
+            $<TARGET_FILE_DIR:duckdb_java> $<TARGET_FILE_NAME:duckdb_java>)
+endif()
 
 add_custom_target(jdbc ALL DEPENDS dummy_jdbc_target)
 

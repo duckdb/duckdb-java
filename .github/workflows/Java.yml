@@ -219,6 +219,40 @@ jobs:
           java ${{ github.workspace }}/src/test/external/RunGraalNativeImage.java \
             ${{ github.workspace }}/src/test/external/graal
 
+  java-linux-amd64-ffm:
+    name: Linux FFM (amd64, JDK 25)
+    runs-on: ${{ github.repository_owner == 'duckdb' && 'namespace-profile-linux-x64' || 'ubuntu-latest' }}
+    needs: java-linux-amd64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.git_ref }}
+
+      - name: Setup JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '25'
+
+      - name: Build
+        if: ${{ inputs.skip_tests != 'true' }}
+        run: |
+          sudo apt-get install -y ninja-build
+          make release GEN=ninja
+
+      - name: Check Java 22 classes
+        if: ${{ inputs.skip_tests != 'true' }}
+        run: |
+          unzip -l build/release/duckdb_jdbc.jar | grep -q 'META-INF/versions/22/org/duckdb/Ffm.class'
+
+      - name: Java Tests (FFM)
+        if: ${{ inputs.skip_tests != 'true' }}
+        run: |
+          java -version
+          java --enable-native-access=ALL-UNNAMED -cp build/release/duckdb_jdbc.jar:build/release/duckdb_jdbc_tests.jar \
+            org.duckdb.TestDuckDBJDBC
+
   java-linux-amd64-spark:
     name: Linux Spark (amd64)
     runs-on: ${{ github.repository_owner == 'duckdb' && 'namespace-profile-linux-x64' || 'ubuntu-latest' }}
@@ -376,7 +410,7 @@ jobs:
       - name: Build (patched)
         if: ${{ inputs.skip_tests != 'true' }}
         run: |
-          patch -p1 < ./data/asan/appender_asan_failure.patch
+          patch -p1 < ./data/asan/jni_asan_failure.patch
           git diff HEAD
           make sanitized
 
@@ -399,13 +433,13 @@ jobs:
             || true
           cat asan_patched.log
           grep heap-use-after-free asan_patched.log
-          grep Java_org_duckdb_DuckDBBindings_duckdb_1appender_1create_1ext asan_patched.log
+          grep Java_org_duckdb_DuckDBBindings_duckdb_1v2_1prepared_1statement_1execute asan_patched.log
           grep ABORTING asan_patched.log
 
       - name: Build
         if: ${{ inputs.skip_tests != 'true' }}
         run: |
-          git checkout src/jni/bindings_appender.cpp
+          git checkout src/jni/bindings_v2.cpp
           git status
           make sanitized
 
