@@ -82,8 +82,6 @@
 
 #include "src/common/process_util.cpp"
 
-#include "src/common/query_context.cpp"
-
 #include "src/common/radix_partitioning.cpp"
 
 #include "src/common/random_engine.cpp"
