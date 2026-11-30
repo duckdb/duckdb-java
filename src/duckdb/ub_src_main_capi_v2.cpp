@@ -12,6 +12,8 @@
 
 #include "src/main/capi/v2/capi_v2_connection.cpp"
 
+#include "src/main/capi/v2/capi_v2_context_state.cpp"
+
 #include "src/main/capi/v2/capi_v2_crypto.cpp"
 
 #include "src/main/capi/v2/capi_v2_custom_option.cpp"

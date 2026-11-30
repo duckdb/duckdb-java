@@ -8,8 +8,6 @@
 
 #include "src/main/client_context_execution.cpp"
 
-#include "src/main/client_context_file_opener.cpp"
-
 #include "src/main/client_data.cpp"
 
 #include "src/main/client_verify.cpp"
