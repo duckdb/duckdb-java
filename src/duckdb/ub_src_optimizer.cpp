@@ -14,6 +14,8 @@
 
 #include "src/optimizer/column_lifetime_analyzer.cpp"
 
+#include "src/optimizer/column_origin.cpp"
+
 #include "src/optimizer/common_aggregate_optimizer.cpp"
 
 #include "src/optimizer/common_subplan_optimizer.cpp"
