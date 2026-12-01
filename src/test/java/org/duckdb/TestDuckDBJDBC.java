@@ -50,6 +50,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
 import javax.sql.rowset.CachedRowSet;
 import javax.sql.rowset.RowSetProvider;
@@ -1961,34 +1962,39 @@ public class TestDuckDBJDBC {
             stmt.cancel();
             String message = thread.get(1, TimeUnit.SECONDS);
             assertEquals(message, "INTERRUPT Error: Interrupted!");
+        } finally {
+            service.shutdownNow();
         }
     }
 
     public static void test_lots_of_races() throws Exception {
         try (Connection connection = DriverManager.getConnection(JDBC_URL)) {
             ExecutorService executorService = Executors.newFixedThreadPool(10);
-
-            List<Callable<Object>> tasks = Collections.nCopies(1000, () -> {
-                try {
-                    try (PreparedStatement ps = connection.prepareStatement(
-                             "SELECT count(*) FROM information_schema.tables WHERE table_name = 'test' LIMIT 1;")) {
-                        ps.execute();
-                    }
-                } catch (SQLException e) {
-                    throw new RuntimeException(e);
-                }
-                return null;
-            });
-            List<Future<Object>> results = executorService.invokeAll(tasks);
-
             try {
-                for (Future<Object> future : results) {
-                    future.get();
+                List<Callable<Object>> tasks = Collections.nCopies(1000, () -> {
+                    try {
+                        try (PreparedStatement ps = connection.prepareStatement(
+                                 "SELECT count(*) FROM information_schema.tables WHERE table_name = 'test' LIMIT 1;")) {
+                            ps.execute();
+                        }
+                    } catch (SQLException e) {
+                        throw new RuntimeException(e);
+                    }
+                    return null;
+                });
+                List<Future<Object>> results = executorService.invokeAll(tasks);
+
+                try {
+                    for (Future<Object> future : results) {
+                        future.get();
+                    }
+                } catch (java.util.concurrent.ExecutionException ee) {
+                    assertEquals(
+                        ee.getCause().getCause().getMessage(),
+                        "Invalid Input Error: Attempting to execute an unsuccessful or closed pending query result");
                 }
-            } catch (java.util.concurrent.ExecutionException ee) {
-                assertEquals(
-                    ee.getCause().getCause().getMessage(),
-                    "Invalid Input Error: Attempting to execute an unsuccessful or closed pending query result");
+            } finally {
+                executorService.shutdownNow();
             }
         }
     }
@@ -2454,31 +2460,46 @@ public class TestDuckDBJDBC {
             stmt.execute("INSERT INTO test_fib1 values(1, 0, 1)");
             stmt.execute("SET enable_progress_bar = true");
 
+            // The query is cancelled as soon as it reports the progress (in tens of milliseconds),
+            // its bound is set to run it for about a second on a fast machine.
+            AtomicBoolean queryFinished = new AtomicBoolean(false);
             ExecutorService executorService = Executors.newSingleThreadExecutor();
-            Future<QueryProgress> future = executorService.submit(() -> {
-                try {
-                    Thread.sleep(2000);
+            try {
+                Future<QueryProgress> future = executorService.submit(() -> {
+                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
                     QueryProgress qp = stmt.getQueryProgress();
-                    stmt.cancel();
+                    while (qp.getPercentage() <= 0 && !queryFinished.get() && System.nanoTime() < deadline) {
+                        Thread.sleep(10);
+                        qp = stmt.getQueryProgress();
+                    }
+                    // Cancel is a no-op when it is called before the query is started,
+                    // keep cancelling until the query is finished.
+                    while (!queryFinished.get()) {
+                        stmt.cancel();
+                        Thread.sleep(10);
+                    }
                     return qp;
-                } catch (Exception e) {
-                    e.printStackTrace();
-                    return null;
+                });
+                String message;
+                try {
+                    message = assertThrows(
+                        ()
+                            -> stmt.executeQuery("WITH RECURSIVE cte AS NOT MATERIALIZED ("
+                                                 + "SELECT * from test_fib1 UNION ALL SELECT cte.i + 1, cte.f, "
+                                                 + "cte.p + cte.f from cte WHERE cte.i < 1000000) "
+                                                 + "SELECT avg(f) FROM cte"),
+                        SQLException.class);
+                } finally {
+                    queryFinished.set(true);
                 }
-            });
-            assertThrows(()
-                             -> stmt.executeQuery("WITH RECURSIVE cte AS NOT MATERIALIZED ("
-                                                  + "SELECT * from test_fib1 UNION ALL SELECT cte.i + 1, cte.f, "
-                                                  + "cte.p + cte.f from cte WHERE cte.i < 1000000) "
-                                                  + "SELECT avg(f) FROM cte"),
-                         SQLException.class);
-
-            QueryProgress qpRunning = future.get();
-            assertNotNull(qpRunning);
-            // cannot be reliable asserted under ASan
-            if (qpRunning.getPercentage() > 0) {
+                QueryProgress qpRunning = future.get(60, TimeUnit.SECONDS);
+                assertTrue(message.contains("Interrupted!"), message);
+                assertNotNull(qpRunning);
+                assertTrue(qpRunning.getPercentage() > 0);
                 assertTrue(qpRunning.getRowsProcessed() > 0);
                 assertTrue(qpRunning.getTotalRowsToProcess() > 0);
+            } finally {
+                executorService.shutdownNow();
             }
 
             assertThrows(stmt::getQueryProgress, SQLException.class);
