@@ -31,8 +31,8 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1init_1get_1bind
 	void *bind_data = nullptr;
 	v2_error err;
 	auto state = ii->global_info != nullptr
-	                 ? duckdb_v2_table_function_init_global_get_bind_data(ii->global_info, &bind_data, err.out())
-	                 : duckdb_v2_table_function_init_local_get_bind_data(ii->local_info, &bind_data, err.out());
+	                 ? duckdb_v2_data_source_init_global_get_bind_data(ii->global_info, &bind_data, err.out())
+	                 : duckdb_v2_data_source_init_local_get_bind_data(ii->local_info, &bind_data, err.out());
 	if (state != DUCKDB_V2_ERROR_NONE) {
 		throw_sql_exception(env, err);
 		return nullptr;
@@ -82,8 +82,8 @@ JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1init_1get_1column
 	idx_t count = 0;
 	v2_error err;
 	auto state = ii->global_info != nullptr
-	                 ? duckdb_v2_table_function_init_global_get_column_count(ii->global_info, &count, err.out())
-	                 : duckdb_v2_table_function_init_local_get_column_count(ii->local_info, &count, err.out());
+	                 ? duckdb_v2_data_source_init_global_get_column_count(ii->global_info, &count, err.out())
+	                 : duckdb_v2_data_source_init_local_get_column_count(ii->local_info, &count, err.out());
 	if (state != DUCKDB_V2_ERROR_NONE) {
 		throw_sql_exception(env, err);
 		return 0;
@@ -114,16 +114,16 @@ JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1init_1get_1column
 	idx_t count = 0;
 	idx_t idx = 0;
 	if (ii->global_info != nullptr) {
-		if (duckdb_v2_table_function_init_global_get_column_count(ii->global_info, &count, nullptr) ==
+		if (duckdb_v2_data_source_init_global_get_column_count(ii->global_info, &count, nullptr) ==
 		        DUCKDB_V2_ERROR_NONE &&
 		    column_index_idx < count) {
-			duckdb_v2_table_function_init_global_get_column_index(ii->global_info, column_index_idx, &idx, nullptr);
+			duckdb_v2_data_source_init_global_get_column_index(ii->global_info, column_index_idx, &idx, nullptr);
 		}
 	} else {
-		if (duckdb_v2_table_function_init_local_get_column_count(ii->local_info, &count, nullptr) ==
+		if (duckdb_v2_data_source_init_local_get_column_count(ii->local_info, &count, nullptr) ==
 		        DUCKDB_V2_ERROR_NONE &&
 		    column_index_idx < count) {
-			duckdb_v2_table_function_init_local_get_column_index(ii->local_info, column_index_idx, &idx, nullptr);
+			duckdb_v2_data_source_init_local_get_column_index(ii->local_info, column_index_idx, &idx, nullptr);
 		}
 	}
 	return uint64_to_jlong(idx);
@@ -152,7 +152,7 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1init_1set_1max_1th
 		return;
 	}
 	v2_error err;
-	if (duckdb_v2_table_function_init_global_set_max_threads(ii->global_info, mt, err.out()) != DUCKDB_V2_ERROR_NONE) {
+	if (duckdb_v2_data_source_init_global_set_max_threads(ii->global_info, mt, err.out()) != DUCKDB_V2_ERROR_NONE) {
 		throw_sql_exception(env, err);
 	}
 }

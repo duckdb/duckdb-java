@@ -80,9 +80,14 @@ duckdb::DBInstanceCache instance_cache;
 jobject _duckdb_jdbc_startup(JNIEnv *env, jclass, jbyteArray database_j, jboolean read_only, jobject props,
                              jboolean cache_instance) {
 	auto database = jbyteArray_to_string(env, database_j);
-	std::unique_ptr<DBConfig> config = create_db_config(env, read_only, props);
+	std::vector<AllowedPathsOption> allowed_paths_options;
+	std::unique_ptr<DBConfig> config = create_db_config(env, read_only, props, allowed_paths_options);
 	bool should_cache = cache_instance && database != ":memory:" && !database.empty();
-	auto shared_db = instance_cache.GetOrCreateInstance(database, *config, should_cache);
+	// runs only when a new instance is created, before it is published in the instance cache
+	auto on_create = [&allowed_paths_options](duckdb::DuckDB &db) {
+		apply_allowed_paths_options(*db.instance, allowed_paths_options);
+	};
+	auto shared_db = instance_cache.GetOrCreateInstance(database, *config, should_cache, on_create);
 	auto conn_ref = new ConnectionHolder(shared_db);
 
 	return env->NewDirectByteBuffer(conn_ref, 0);

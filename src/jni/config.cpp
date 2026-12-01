@@ -86,31 +86,50 @@ static bool is_allowed_paths_option(const std::string &key) {
 }
 
 // DuckDB refuses to set 'allowed_directories' and 'allowed_paths' through
-// SetOptionByName before the database is started. Set them directly on the
-// DBConfig instead, its options are copied to the database on startup.
+// SetOptionByName before the database is started. Their values are collected
+// here and set directly on the DBConfig of the database after it is started
+// (see apply_allowed_paths_options), the paths are sanitized using the
+// context of the database instance.
 // The check of 'enable_external_access' is skipped intentionally, at startup
 // these options are commonly used together with 'enable_external_access=false'
 // and the order in which properties are applied is not defined.
-static void set_allowed_paths_option(duckdb::DBConfig &config, const std::string &key, const duckdb::Value &value) {
+static void collect_allowed_paths_option(duckdb::DBConfig &config, const std::string &key, const duckdb::Value &value,
+                                         std::vector<AllowedPathsOption> &allowed_paths_options) {
 	if (value.IsNull()) {
 		throw duckdb::InvalidInputException("%s setting cannot be NULL", key);
 	}
 	auto list_value = value.DefaultCastAs(duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR));
-	duckdb::vector<std::string> paths;
+	AllowedPathsOption option;
+	option.key = key;
 	for (auto &val : duckdb::ListValue::GetChildren(list_value)) {
-		paths.push_back(val.GetValue<std::string>());
+		option.paths.push_back(val.GetValue<std::string>());
 	}
-	if (duckdb::StringUtil::CIEquals(key, "allowed_directories")) {
-		config.SetAllowedDirectories(paths);
-	} else {
-		config.SetAllowedPaths(paths);
-	}
+	allowed_paths_options.push_back(std::move(option));
 	// keep the option in 'user_options' like SetOptionByName does for a user config,
 	// it is used by the instance cache to compare configs
 	config.options.user_options[duckdb::Identifier(key)] = value;
 }
 
-std::unique_ptr<duckdb::DBConfig> create_db_config(JNIEnv *env, jboolean read_only, jobject java_config) {
+void apply_allowed_paths_options(duckdb::DatabaseInstance &db,
+                                 const std::vector<AllowedPathsOption> &allowed_paths_options) {
+	auto &config = duckdb::DBConfig::GetConfig(db);
+	for (auto &option : allowed_paths_options) {
+		try {
+			if (duckdb::StringUtil::CIEquals(option.key, "allowed_directories")) {
+				config.SetAllowedDirectories(db.GetContext(), option.paths);
+			} else {
+				config.SetAllowedPaths(db.GetContext(), option.paths);
+			}
+		} catch (const std::exception &e) {
+			duckdb::ErrorData error(e);
+			throw duckdb::CatalogException("Failed to set configuration option \"%s\", error: %s", option.key,
+			                               error.RawMessage());
+		}
+	}
+}
+
+std::unique_ptr<duckdb::DBConfig> create_db_config(JNIEnv *env, jboolean read_only, jobject java_config,
+                                                   std::vector<AllowedPathsOption> &allowed_paths_options) {
 	auto config = std::unique_ptr<duckdb::DBConfig>(new duckdb::DBConfig());
 	// Required for setting like 'allowed_directories' that use
 	// file separator when checking the property value.
@@ -148,7 +167,7 @@ std::unique_ptr<duckdb::DBConfig> create_db_config(JNIEnv *env, jboolean read_on
 
 		try {
 			if (is_allowed_paths_option(key_str)) {
-				set_allowed_paths_option(*config, key_str, dvalue);
+				collect_allowed_paths_option(*config, key_str, dvalue, allowed_paths_options);
 				continue;
 			}
 			config->SetOptionByName(duckdb::Identifier(key_str), dvalue);

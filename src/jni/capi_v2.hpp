@@ -161,6 +161,7 @@ using v2_schema = v2_handle<duckdb_v2_schema_handle, duckdb_v2_schema_destroy>;
 using v2_result = v2_handle<duckdb_v2_result_handle, duckdb_v2_result_destroy>;
 using v2_scalar_function = v2_handle<duckdb_v2_scalar_function_handle, duckdb_v2_scalar_function_destroy>;
 using v2_table_function = v2_handle<duckdb_v2_table_function_handle, duckdb_v2_table_function_destroy>;
+using v2_data_source = v2_handle<duckdb_v2_data_source_handle, duckdb_v2_data_source_destroy>;
 
 /**
  * The factory of a process-wide DuckDB instance that has no databases attached to it, or nullptr if
