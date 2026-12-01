@@ -260,10 +260,10 @@ static void table_function_bind(duckdb_v2_function_bind_info_handle info,
 	}
 }
 
-static void table_function_init(duckdb_v2_table_function_init_global_info_handle info, duckdb_v2_context_handle,
+static void table_function_init(duckdb_v2_data_source_init_global_info_handle info, duckdb_v2_context_handle,
                                 duckdb_v2_error_info_handle *err) {
 	void *user_data_ptr = nullptr;
-	duckdb_v2_table_function_init_global_get_user_data(info, &user_data_ptr, nullptr);
+	duckdb_v2_data_source_init_global_get_user_data(info, &user_data_ptr, nullptr);
 	auto callback_holder =
 	    user_data_ptr != nullptr ? reinterpret_cast<TableFunctionUserData *>(user_data_ptr)->callback.get() : nullptr;
 	if (callback_holder == nullptr) {
@@ -284,15 +284,15 @@ static void table_function_init(duckdb_v2_table_function_init_global_info_handle
 	GlobalRefHolder *init_data = init_info.init_data ? init_info.init_data->release() : nullptr;
 	duckdb_v2_opaque opaque = {new TableFunctionState(init_data), TableFunctionState::destroy, nullptr};
 	v2_error call_err;
-	if (duckdb_v2_table_function_init_global_set_global_state(info, &opaque, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
+	if (duckdb_v2_data_source_init_global_set_global_state(info, &opaque, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
 		set_callback_error(err, call_err.code(), call_err.raw_message());
 	}
 }
 
-static void table_function_local_init(duckdb_v2_table_function_init_local_info_handle info, duckdb_v2_context_handle,
+static void table_function_local_init(duckdb_v2_data_source_init_local_info_handle info, duckdb_v2_context_handle,
                                       duckdb_v2_error_info_handle *err) {
 	void *user_data_ptr = nullptr;
-	duckdb_v2_table_function_init_local_get_user_data(info, &user_data_ptr, nullptr);
+	duckdb_v2_data_source_init_local_get_user_data(info, &user_data_ptr, nullptr);
 	auto callback_holder =
 	    user_data_ptr != nullptr ? reinterpret_cast<TableFunctionUserData *>(user_data_ptr)->callback.get() : nullptr;
 	if (callback_holder == nullptr) {
@@ -311,15 +311,15 @@ static void table_function_local_init(duckdb_v2_table_function_init_local_info_h
 	GlobalRefHolder *init_data = init_info.init_data ? init_info.init_data->release() : nullptr;
 	duckdb_v2_opaque opaque = {new TableFunctionState(init_data), TableFunctionState::destroy, nullptr};
 	v2_error call_err;
-	if (duckdb_v2_table_function_init_local_set_local_state(info, &opaque, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
+	if (duckdb_v2_data_source_init_local_set_local_state(info, &opaque, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
 		set_callback_error(err, call_err.code(), call_err.raw_message());
 	}
 }
 
-static void table_function_exec(duckdb_v2_table_function_exec_info_handle info, duckdb_v2_context_handle,
+static void table_function_exec(duckdb_v2_data_source_exec_info_handle info, duckdb_v2_context_handle,
                                 duckdb_v2_error_info_handle *err) {
 	void *user_data_ptr = nullptr;
-	duckdb_v2_table_function_exec_get_user_data(info, &user_data_ptr, nullptr);
+	duckdb_v2_data_source_exec_get_user_data(info, &user_data_ptr, nullptr);
 	if (user_data_ptr == nullptr) {
 		set_callback_error(err, DUCKDB_V2_ERROR_INPUT_INVALID, "Table function callback not found");
 		return;
@@ -333,7 +333,7 @@ static void table_function_exec(duckdb_v2_table_function_exec_info_handle info, 
 	// the output chunk is borrowed
 	duckdb_v2_data_chunk_handle output = nullptr;
 	v2_error call_err;
-	if (duckdb_v2_table_function_exec_get_output_chunk(info, &output, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
+	if (duckdb_v2_data_source_exec_get_output_chunk(info, &output, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
 		set_callback_error(err, call_err.code(), call_err.raw_message());
 		return;
 	}
@@ -399,14 +399,21 @@ static jint register_table_function(duckdb_v2_connection_handle conn, TableFunct
 			return static_cast<jint>(CAPI_STATE_ERROR);
 		}
 	}
+	// the scan callbacks are set on a data source, the table function keeps a copy of it,
+	// data source callbacks get the user data of the table function as the data source has none
+	v2_data_source data_source;
+	if (duckdb_v2_data_source_create(factory, data_source.out(), nullptr) != DUCKDB_V2_ERROR_NONE ||
+	    duckdb_v2_data_source_set_init_global_callback(data_source.get(), table_function_init, nullptr) !=
+	        DUCKDB_V2_ERROR_NONE ||
+	    (spec.has_local_init && duckdb_v2_data_source_set_init_local_callback(
+	                                data_source.get(), table_function_local_init, nullptr) != DUCKDB_V2_ERROR_NONE) ||
+	    duckdb_v2_data_source_set_exec_callback(data_source.get(), table_function_exec, nullptr) !=
+	        DUCKDB_V2_ERROR_NONE) {
+		return static_cast<jint>(CAPI_STATE_ERROR);
+	}
 	if (duckdb_v2_table_function_set_bind_callback(function.get(), table_function_bind, nullptr) !=
 	        DUCKDB_V2_ERROR_NONE ||
-	    duckdb_v2_table_function_set_init_global_callback(function.get(), table_function_init, nullptr) !=
-	        DUCKDB_V2_ERROR_NONE ||
-	    (spec.has_local_init && duckdb_v2_table_function_set_init_local_callback(
-	                                function.get(), table_function_local_init, nullptr) != DUCKDB_V2_ERROR_NONE) ||
-	    duckdb_v2_table_function_set_exec_callback(function.get(), table_function_exec, nullptr) !=
-	        DUCKDB_V2_ERROR_NONE ||
+	    duckdb_v2_table_function_set_data_source(function.get(), data_source.get(), nullptr) != DUCKDB_V2_ERROR_NONE ||
 	    duckdb_v2_table_function_set_projection_pushdown(function.get(), spec.projection_pushdown, nullptr) !=
 	        DUCKDB_V2_ERROR_NONE) {
 		return static_cast<jint>(CAPI_STATE_ERROR);
@@ -720,7 +727,7 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1function_1get_1
 
 	void *bind_data = nullptr;
 	v2_error err;
-	if (duckdb_v2_table_function_exec_get_bind_data(fi->info, &bind_data, err.out()) != DUCKDB_V2_ERROR_NONE) {
+	if (duckdb_v2_data_source_exec_get_bind_data(fi->info, &bind_data, err.out()) != DUCKDB_V2_ERROR_NONE) {
 		throw_sql_exception(env, err);
 		return nullptr;
 	}
@@ -743,8 +750,7 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1function_1get_1
 
 	void *global_init_data = nullptr;
 	v2_error err;
-	if (duckdb_v2_table_function_exec_get_global_state(fi->info, &global_init_data, err.out()) !=
-	    DUCKDB_V2_ERROR_NONE) {
+	if (duckdb_v2_data_source_exec_get_global_state(fi->info, &global_init_data, err.out()) != DUCKDB_V2_ERROR_NONE) {
 		throw_sql_exception(env, err);
 		return nullptr;
 	}
@@ -770,7 +776,7 @@ Java_org_duckdb_DuckDBBindings_duckdb_1function_1get_1local_1init_1data(JNIEnv *
 	}
 	void *local_init_data = nullptr;
 	v2_error err;
-	if (duckdb_v2_table_function_exec_get_local_state(fi->info, &local_init_data, err.out()) != DUCKDB_V2_ERROR_NONE) {
+	if (duckdb_v2_data_source_exec_get_local_state(fi->info, &local_init_data, err.out()) != DUCKDB_V2_ERROR_NONE) {
 		throw_sql_exception(env, err);
 		return nullptr;
 	}

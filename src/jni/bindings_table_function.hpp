@@ -82,8 +82,8 @@ struct TableFunctionBindInfoHolder {
  * Init info that is passed to Java during the global and local init calls.
  */
 struct TableFunctionInitInfoHolder {
-	duckdb_v2_table_function_init_global_info_handle global_info = nullptr;
-	duckdb_v2_table_function_init_local_info_handle local_info = nullptr;
+	duckdb_v2_data_source_init_global_info_handle global_info = nullptr;
+	duckdb_v2_data_source_init_local_info_handle local_info = nullptr;
 	std::unique_ptr<TableFunctionState> init_data;
 	bool has_error = false;
 	std::string error;
@@ -93,11 +93,11 @@ struct TableFunctionInitInfoHolder {
  * Function info that is passed to Java during the function call.
  */
 struct TableFunctionInfoHolder {
-	TableFunctionInfoHolder(duckdb_v2_table_function_exec_info_handle info_p, bool has_local_init_p)
+	TableFunctionInfoHolder(duckdb_v2_data_source_exec_info_handle info_p, bool has_local_init_p)
 	    : info(info_p), has_local_init(has_local_init_p) {
 	}
 
-	duckdb_v2_table_function_exec_info_handle info;
+	duckdb_v2_data_source_exec_info_handle info;
 	bool has_local_init;
 	bool has_error = false;
 	std::string error;
