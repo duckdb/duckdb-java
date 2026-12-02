@@ -1022,7 +1022,7 @@ final class DuckDBCore {
                 ref.detailCache = new String[columnCount];
             }
             vectors[col] = processVector(factory, duckdb_data_chunk_get_vector(chunk, col), rowCount, ref.detailCache,
-                                         col, ref.typeIds);
+                                         col, ref.typeIds, false);
         }
         return vectors;
     }
@@ -1135,12 +1135,15 @@ final class DuckDBCore {
     }
 
     static DuckDBVector processVector(ByteBuffer factory, ByteBuffer vec, int rowCount) throws SQLException {
-        return processVector(factory, vec, rowCount, null, 0, null);
+        return processVector(factory, vec, rowCount, null, 0, null, false);
     }
 
-    // The details of the types of the columns are cached in the array if it is given
+    /**
+     * The details of the types of the columns are cached in the array if it is given. The fixed-width values are read
+     * from the memory of the vector: when the vector does not outlive the returned one, they are copied (retain).
+     */
     private static DuckDBVector processVector(ByteBuffer factory, ByteBuffer vec, int rowCount, String[] details,
-                                              int detailIdx, int[] typeIds) throws SQLException {
+                                              int detailIdx, int[] typeIds, boolean retain) throws SQLException {
         duckdb_v2_vector_flatten(vec);
         if (typeIds != null && details != null && details[detailIdx] != null) {
             // the type of the column is known from the previous chunks, no need to read it
@@ -1151,6 +1154,9 @@ final class DuckDBCore {
                 DuckDBVector jvec = new DuckDBVector(details[detailIdx], rowCount, nulls);
                 if (width > 0) {
                     jvec.constlen_data = duckdb_vector_get_data(vec, (long) rowCount * width);
+                    if (retain) {
+                        jvec.retainConstlenData();
+                    }
                 } else if (id == TYPE_DECIMAL) {
                     jvec.varlen_data = readWideDecimals(vec, nulls, rowCount);
                 } else if (id == TYPE_VARCHAR) {
@@ -1181,6 +1187,9 @@ final class DuckDBCore {
             int width = fixedWidth(typeId, type);
             if (width > 0) {
                 jvec.constlen_data = duckdb_vector_get_data(vec, (long) rowCount * width);
+                if (retain) {
+                    jvec.retainConstlenData();
+                }
                 return jvec;
             }
 
@@ -1190,7 +1199,7 @@ final class DuckDBCore {
                 return jvec;
             case TYPE_STRUCT:
             case TYPE_UNION:
-                processStruct(factory, vec, type, jvec, rowCount);
+                processStruct(factory, vec, type, jvec, rowCount, retain);
                 return jvec;
             case TYPE_BLOB:
             case TYPE_GEOMETRY: {
@@ -1201,8 +1210,8 @@ final class DuckDBCore {
             }
             case TYPE_ARRAY: {
                 int size = (int) duckdb_array_type_array_size(type);
-                DuckDBVector child =
-                    processVector(factory, duckdb_array_vector_get_child(vec), Math.multiplyExact(rowCount, size));
+                DuckDBVector child = processVector(factory, duckdb_array_vector_get_child(vec),
+                                                   Math.multiplyExact(rowCount, size), null, 0, null, retain);
                 DuckDBArray[] arrays = new DuckDBArray[rowCount];
                 for (int row = 0; row < rowCount; row++) {
                     if (!nulls[row]) {
@@ -1216,7 +1225,8 @@ final class DuckDBCore {
             case TYPE_LIST: {
                 ByteBuffer entries = duckdb_vector_get_data(vec, (long) rowCount * 16).order(NATIVE_ORDER);
                 int listSize = (int) duckdb_list_vector_get_size(vec);
-                DuckDBVector child = processVector(factory, duckdb_list_vector_get_child(vec), listSize);
+                DuckDBVector child =
+                    processVector(factory, duckdb_list_vector_get_child(vec), listSize, null, 0, null, retain);
                 DuckDBArray[] arrays = new DuckDBArray[rowCount];
                 for (int row = 0; row < rowCount; row++) {
                     if (!nulls[row]) {
@@ -1348,12 +1358,13 @@ final class DuckDBCore {
     }
 
     private static void processStruct(ByteBuffer factory, ByteBuffer vec, ByteBuffer type, DuckDBVector jvec,
-                                      int rowCount) throws SQLException {
+                                      int rowCount, boolean retain) throws SQLException {
         int childCount = (int) duckdb_struct_type_child_count(type);
         DuckDBVector[] columns = new DuckDBVector[childCount];
         String[] names = new String[childCount];
         for (int i = 0; i < childCount; i++) {
-            columns[i] = processVector(factory, duckdb_struct_vector_get_child(vec, i), rowCount);
+            columns[i] =
+                processVector(factory, duckdb_struct_vector_get_child(vec, i), rowCount, null, 0, null, retain);
             byte[] name = duckdb_struct_type_child_name(type, i);
             // the members of a TUPLE are unnamed, use the positional names: "element1", "element2", ...
             names[i] = name == null || name.length == 0 ? "element" + (i + 1) : new String(name, UTF_8);
@@ -1366,7 +1377,10 @@ final class DuckDBCore {
         jvec.varlen_data = structs;
     }
 
-    // The value of a VARIANT is read as a vector of one row of the type of the value
+    /**
+     * The value of a VARIANT is read as a vector of one row of the type of the value. The vector is destroyed here, so
+     * the returned vector and the vectors of its nested values keep copies of their values.
+     */
     private static DuckDBVector variantToVector(ByteBuffer factory, ByteBuffer vec, int row) throws SQLException {
         ByteBuffer variant = duckdb_v2_vector_get_value(vec, row);
         ByteBuffer value = null;
@@ -1381,9 +1395,7 @@ final class DuckDBCore {
             single = duckdb_create_vector(type);
             duckdb_v2_vector_set_size(single, 1);
             duckdb_v2_vector_set_value(single, 0, value);
-            DuckDBVector res = processVector(factory, single, 1);
-            res.retainConstlenData();
-            return res;
+            return processVector(factory, single, 1, null, 0, null, true);
         } finally {
             if (single != null) {
                 duckdb_destroy_vector(single);

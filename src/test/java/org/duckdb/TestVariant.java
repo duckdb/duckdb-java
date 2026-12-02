@@ -201,6 +201,90 @@ public class TestVariant {
         }
     }
 
+    // The nested values of many rows are read from the vectors that are created for the values of the variants,
+    // they must not be read from the memory of these vectors that is released (and reused by the next rows).
+    // Array#getArray returns the values that are read when the row is fetched, Array#getResultSet reads them later.
+    public static void test_variant_nested_many_rows() throws Exception {
+        int count = 5000;
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(
+                 "SELECT [i, i + 1, i + 2]::BIGINT[]::VARIANT AS col1, "
+                 + "[i, i * 2]::INTEGER[2]::VARIANT AS col2, "
+                 + "{'a': i, 'b': i::DOUBLE / 2, 'c': [i::HUGEINT, NULL], 'd': {'e': i::SMALLINT}}::VARIANT AS col3, "
+                 + "[{'f': i::DECIMAL(18,3), 'g': [i::UBIGINT]}]::VARIANT AS col4, "
+                 + "MAP {i: DATE '1970-01-01' + i::INTEGER}::VARIANT AS col5 "
+                 + "FROM range(" + count + ") t(i) ORDER BY i")) {
+            // the values are read when all the rows of the chunk are fetched
+            for (long i = 0; i < count; i++) {
+                assertTrue(rs.next());
+                Array listWrapper = (Array) rs.getObject(1);
+                Object[] list = (Object[]) listWrapper.getArray();
+                assertEquals(list.length, 3);
+                assertEquals(list[0], i);
+                assertEquals(list[1], i + 1);
+                assertEquals(list[2], i + 2);
+                try (ResultSet elements = listWrapper.getResultSet()) {
+                    for (int j = 0; j < 3; j++) {
+                        assertTrue(elements.next());
+                        assertEquals(elements.getLong(2), i + j);
+                    }
+                    assertFalse(elements.next());
+                }
+
+                Array arrayWrapper = (Array) rs.getObject(2);
+                Object[] array = (Object[]) arrayWrapper.getArray();
+                assertEquals(array.length, 2);
+                assertEquals(array[0], (int) i);
+                assertEquals(array[1], (int) i * 2);
+                try (ResultSet elements = arrayWrapper.getResultSet()) {
+                    assertTrue(elements.next());
+                    assertEquals(elements.getInt(2), (int) i);
+                    assertTrue(elements.next());
+                    assertEquals(elements.getInt(2), (int) i * 2);
+                    assertFalse(elements.next());
+                }
+
+                Map<?, ?> struct = ((DuckDBStruct) rs.getObject(3)).getMap();
+                assertEquals(struct.size(), 4);
+                assertEquals(struct.get("a"), i);
+                assertEquals(struct.get("b"), i / 2.0);
+                Object[] nestedList = (Object[]) ((Array) struct.get("c")).getArray();
+                assertEquals(nestedList.length, 2);
+                assertEquals(nestedList[0], BigInteger.valueOf(i));
+                assertNull(nestedList[1]);
+                try (ResultSet elements = ((Array) struct.get("c")).getResultSet()) {
+                    assertTrue(elements.next());
+                    assertEquals(elements.getObject(2), BigInteger.valueOf(i));
+                    assertTrue(elements.next());
+                    assertNull(elements.getObject(2));
+                    assertFalse(elements.next());
+                }
+                Map<?, ?> nestedStruct = ((DuckDBStruct) struct.get("d")).getMap();
+                assertEquals(nestedStruct.get("e"), (short) i);
+
+                Object[] structList = (Object[]) ((Array) rs.getObject(4)).getArray();
+                assertEquals(structList.length, 1);
+                Map<?, ?> listStruct = ((DuckDBStruct) structList[0]).getMap();
+                assertEquals(listStruct.get("f"), new BigDecimal(BigInteger.valueOf(i * 1000), 3));
+                Object[] innerList = (Object[]) ((Array) listStruct.get("g")).getArray();
+                assertEquals(innerList.length, 1);
+                assertEquals(innerList[0], BigInteger.valueOf(i));
+                try (ResultSet elements = ((Array) listStruct.get("g")).getResultSet()) {
+                    assertTrue(elements.next());
+                    assertEquals(elements.getObject(2), BigInteger.valueOf(i));
+                    assertFalse(elements.next());
+                }
+
+                Object[] entries = (Object[]) ((Array) rs.getObject(5)).getArray();
+                assertEquals(entries.length, 1);
+                Map<?, ?> entry = ((DuckDBStruct) entries[0]).getMap();
+                assertEquals(entry.get("key"), i);
+                assertEquals(entry.get("value"), java.time.LocalDate.ofEpochDay(i));
+            }
+            assertFalse(rs.next());
+        }
+    }
+
     public static void test_variant_map() throws Exception {
         try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery("SELECT MAP {'foo': 41, 'bar': 42}::VARIANT AS col1")) {
