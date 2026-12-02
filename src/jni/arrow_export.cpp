@@ -135,6 +135,11 @@ void stream_release(ArrowArrayStream *stream) {
 
 } // namespace
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_arrow_export_stream
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;J)J
+ */
 // Executes the statement (that reads the collection) on the helper connection with the Arrow result format and returns
 // the address of the stream of the result. The stream takes the ownership of the helper connection, of the statement
 // and of the collection when the call succeeds, conn is the connection that the stream is closed with.
@@ -191,6 +196,11 @@ namespace {
 void close_registered_streams(duckdb_v2_connection_handle conn);
 } // namespace
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_arrow_close_streams
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 // Closes the streams of the connection that are not released by their consumers yet
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1arrow_1close_1streams(JNIEnv *env, jclass,
                                                                                         jobject conn_buf) {
@@ -512,6 +522,11 @@ void close_registered_streams(duckdb_v2_connection_handle conn) {
 
 } // namespace
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_arrow_register_scan_function
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 // Registers the table function that scans the registered streams
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1arrow_1register_1scan_1function(JNIEnv *env, jclass,
                                                                                                   jobject conn_buf) {
@@ -549,6 +564,11 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1arrow_1registe
 	}
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_arrow_register_stream
+ * Signature: (Ljava/nio/ByteBuffer;J)J
+ */
 // Moves the stream out of the Java-owned struct and registers it with the connection, returns its id
 JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1arrow_1register_1stream(JNIEnv *env, jclass,
                                                                                            jobject conn_buf,
@@ -574,6 +594,11 @@ JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1arrow_1regist
 	return static_cast<jlong>(state->id);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_arrow_release_stream
+ * Signature: (J)V
+ */
 // Releases the registered stream, if it is not consumed or released yet
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1arrow_1release_1stream(JNIEnv *, jclass, jlong id) {
 	auto state = registered_streams().Remove(static_cast<int64_t>(id));

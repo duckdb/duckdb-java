@@ -57,12 +57,22 @@ static void throw_v2_error(JNIEnv *env, const v2_error &err) {
 
 /* --- connection --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_connection_interrupt
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_1interrupt(JNIEnv *env, jclass,
                                                                                         jobject conn_buf) {
 	CHECK_BUF(conn, conn_buf, duckdb_v2_connection_handle, "connection");
 	CALL_V2(duckdb_v2_connection_interrupt(conn, ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_connection_progress_get
+ * Signature: (Ljava/nio/ByteBuffer;)Lorg/duckdb/QueryProgress;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_1progress_1get(JNIEnv *env, jclass,
                                                                                                jobject conn_buf) {
 	CHECK_BUF_RET(conn, conn_buf, duckdb_v2_connection_handle, "connection", nullptr);
@@ -76,6 +86,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_
 
 /* --- parsing --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_parse_sql
+ * Signature: (Ljava/nio/ByteBuffer;[B)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1parse_1sql(JNIEnv *env, jclass, jobject conn_buf,
                                                                                 jbyteArray sql_j) {
 	CHECK_BUF_RET(conn, conn_buf, duckdb_v2_connection_handle, "connection", nullptr);
@@ -88,6 +103,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1parse_1sql(
 	return make_ptr_buf(env, it);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_statement_iterator_next
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 // Returns null when there are no more statements
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1statement_1iterator_1next(JNIEnv *env, jclass,
                                                                                                jobject it_buf) {
@@ -97,18 +117,33 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1statement_1
 	return make_ptr_buf(env, statement);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_statement_iterator_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1statement_1iterator_1destroy(JNIEnv *env, jclass,
                                                                                                jobject it_buf) {
 	CHECK_BUF(it, it_buf, duckdb_v2_statement_iterator_handle, "statement iterator");
 	duckdb_v2_statement_iterator_destroy(&it);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_sql_statement_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1sql_1statement_1destroy(JNIEnv *env, jclass,
                                                                                           jobject st_buf) {
 	CHECK_BUF(st, st_buf, duckdb_v2_sql_statement_handle, "statement");
 	duckdb_v2_sql_statement_destroy(&st);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_sql_statement_get_type
+ * Signature: (Ljava/nio/ByteBuffer;)I
+ */
 JNIEXPORT jint JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1sql_1statement_1get_1type(JNIEnv *env, jclass,
                                                                                             jobject st_buf) {
 	CHECK_BUF_RET(st, st_buf, duckdb_v2_sql_statement_handle, "statement", 0);
@@ -117,6 +152,11 @@ JNIEXPORT jint JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1sql_1statement
 	return static_cast<jint>(type);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_sql_statement_get_parameter_count
+ * Signature: (Ljava/nio/ByteBuffer;)J
+ */
 JNIEXPORT jlong JNICALL
 Java_org_duckdb_DuckDBBindings_duckdb_1v2_1sql_1statement_1get_1parameter_1count(JNIEnv *env, jclass, jobject st_buf) {
 	CHECK_BUF_RET(st, st_buf, duckdb_v2_sql_statement_handle, "statement", 0);
@@ -127,6 +167,11 @@ Java_org_duckdb_DuckDBBindings_duckdb_1v2_1sql_1statement_1get_1parameter_1count
 
 /* --- prepared statements --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_prepared_statement_create
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;Z)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1prepared_1statement_1create(
     JNIEnv *env, jclass, jobject conn_buf, jobject st_buf, jboolean require_cacheable) {
 	CHECK_BUF_RET(conn, conn_buf, duckdb_v2_connection_handle, "connection", nullptr);
@@ -136,6 +181,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1prepared_1s
 	return make_ptr_buf(env, prepared);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_prepared_statement_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1prepared_1statement_1destroy(JNIEnv *env, jclass,
                                                                                                jobject prepared_buf) {
 	CHECK_BUF(prepared, prepared_buf, duckdb_v2_prepared_statement_handle, "prepared statement");
@@ -160,6 +210,11 @@ static bool read_values(JNIEnv *env, jobjectArray values_j, std::vector<duckdb_v
 	return true;
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_prepared_statement_execute
+ * Signature: (Ljava/nio/ByteBuffer;[Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1prepared_1statement_1execute(
     JNIEnv *env, jclass, jobject prepared_buf, jobjectArray values_j) {
 	CHECK_BUF_RET(prepared, prepared_buf, duckdb_v2_prepared_statement_handle, "prepared statement", nullptr);
@@ -174,6 +229,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1prepared_1s
 	return make_ptr_buf(env, result);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_statement_execute
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;[Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1statement_1execute(JNIEnv *env, jclass,
                                                                                         jobject conn_buf,
                                                                                         jobject st_buf,
@@ -190,6 +250,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1statement_1
 	return make_ptr_buf(env, result);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_statement_bind
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)[Ljava/nio/ByteBuffer;
+ */
 // Returns the output schema and the parameters schema
 JNIEXPORT jobjectArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1statement_1bind(JNIEnv *env, jclass,
                                                                                           jobject conn_buf,
@@ -219,12 +284,22 @@ JNIEXPORT jobjectArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1statem
 
 /* --- schemas --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_schema_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1schema_1destroy(JNIEnv *env, jclass,
                                                                                   jobject schema_buf) {
 	CHECK_BUF(schema, schema_buf, duckdb_v2_schema_handle, "schema");
 	duckdb_v2_schema_destroy(&schema);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_schema_get_count
+ * Signature: (Ljava/nio/ByteBuffer;)J
+ */
 JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1schema_1get_1count(JNIEnv *env, jclass,
                                                                                       jobject schema_buf) {
 	CHECK_BUF_RET(schema, schema_buf, duckdb_v2_schema_handle, "schema", 0);
@@ -233,6 +308,11 @@ JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1schema_1get_1
 	return uint64_to_jlong(count);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_schema_get_field_name
+ * Signature: (Ljava/nio/ByteBuffer;J)[B
+ */
 JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1schema_1get_1field_1name(JNIEnv *env, jclass,
                                                                                                  jobject schema_buf,
                                                                                                  jlong index) {
@@ -248,6 +328,11 @@ JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1schema_1
 	return make_jbyteArray(env, name, name_len);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_schema_get_field_type
+ * Signature: (Ljava/nio/ByteBuffer;J)Ljava/nio/ByteBuffer;
+ */
 // The returned type is borrowed from the schema and must not be destroyed
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1schema_1get_1field_1type(JNIEnv *env, jclass,
                                                                                               jobject schema_buf,
@@ -266,12 +351,22 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1schema_1get
 
 /* --- results --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_result_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1destroy(JNIEnv *env, jclass,
                                                                                   jobject result_buf) {
 	CHECK_BUF(result, result_buf, duckdb_v2_result_handle, "result");
 	duckdb_v2_result_destroy(&result);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_result_get_schema
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1get_1schema(JNIEnv *env, jclass,
                                                                                          jobject result_buf) {
 	CHECK_BUF_RET(result, result_buf, duckdb_v2_result_handle, "result", nullptr);
@@ -280,6 +375,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1get
 	return make_ptr_buf(env, schema);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_result_get_result_type
+ * Signature: (Ljava/nio/ByteBuffer;)I
+ */
 JNIEXPORT jint JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1get_1result_1type(JNIEnv *env, jclass,
                                                                                             jobject result_buf) {
 	CHECK_BUF_RET(result, result_buf, duckdb_v2_result_handle, "result", 0);
@@ -288,6 +388,11 @@ JNIEXPORT jint JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1get_1r
 	return static_cast<jint>(type);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_result_get_statement_type
+ * Signature: (Ljava/nio/ByteBuffer;)I
+ */
 JNIEXPORT jint JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1get_1statement_1type(JNIEnv *env, jclass,
                                                                                                jobject result_buf) {
 	CHECK_BUF_RET(result, result_buf, duckdb_v2_result_handle, "result", 0);
@@ -296,12 +401,22 @@ JNIEXPORT jint JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1get_1s
 	return static_cast<jint>(type);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_result_wait
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1wait(JNIEnv *env, jclass,
                                                                                jobject result_buf) {
 	CHECK_BUF(result, result_buf, duckdb_v2_result_handle, "result");
 	CALL_V2(duckdb_v2_result_wait(result, ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_result_drain
+ * Signature: (Ljava/nio/ByteBuffer;)J
+ */
 JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1drain(JNIEnv *env, jclass,
                                                                                  jobject result_buf) {
 	CHECK_BUF_RET(result, result_buf, duckdb_v2_result_handle, "result", 0);
@@ -310,6 +425,11 @@ JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1drain
 	return uint64_to_jlong(rows_changed);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_result_step
+ * Signature: (Ljava/nio/ByteBuffer;[I)Ljava/nio/ByteBuffer;
+ */
 // Steps the result once, the status (DUCKDB_V2_RESULT_STEP_STATUS) is written to status_out[0], the returned chunk is
 // null unless the status is CHUNK
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1step(JNIEnv *env, jclass,
@@ -324,6 +444,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1ste
 	return make_data_chunk_buf(env, chunk);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_result_fetch_chunk
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 // Returns null at the end of the result
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1fetch_1chunk(JNIEnv *env, jclass,
                                                                                           jobject result_buf) {
@@ -335,6 +460,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1result_1fet
 
 /* --- factory and values --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_connection_get_factory
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 // The factory is borrowed from the connection
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_1get_1factory(JNIEnv *env, jclass,
                                                                                               jobject conn_buf) {
@@ -344,6 +474,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_
 	return make_ptr_buf(env, factory);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_factory_create_type_from_text
+ * Signature: (Ljava/nio/ByteBuffer;[B)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1factory_1create_1type_1from_1text(
     JNIEnv *env, jclass, jobject factory_buf, jbyteArray text_j) {
 	CHECK_BUF_RET(factory, factory_buf, duckdb_v2_factory_handle, "factory", nullptr);
@@ -356,6 +491,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1factory_1cr
 	return make_logical_type_buf(env, type);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1destroy(JNIEnv *env, jclass,
                                                                                  jobject value_buf) {
 	CHECK_BUF(value, value_buf, duckdb_v2_value_handle, "value");
@@ -370,31 +510,107 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1destroy
 		return make_ptr_buf(env, value);                                                                               \
 	}
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_bool
+ * Signature: (Ljava/nio/ByteBuffer;Z)Ljava/nio/ByteBuffer;
+ */
 VALUE_CREATE_SCALAR(Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1bool, jboolean,
                     duckdb_v2_value_create_bool(factory, in_value == JNI_TRUE, &value, ERR_OUT))
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_tinyint
+ * Signature: (Ljava/nio/ByteBuffer;B)Ljava/nio/ByteBuffer;
+ */
 VALUE_CREATE_SCALAR(Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1tinyint, jbyte,
                     duckdb_v2_value_create_tinyint(factory, in_value, &value, ERR_OUT))
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_smallint
+ * Signature: (Ljava/nio/ByteBuffer;S)Ljava/nio/ByteBuffer;
+ */
 VALUE_CREATE_SCALAR(Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1smallint, jshort,
                     duckdb_v2_value_create_smallint(factory, in_value, &value, ERR_OUT))
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_int
+ * Signature: (Ljava/nio/ByteBuffer;I)Ljava/nio/ByteBuffer;
+ */
 VALUE_CREATE_SCALAR(Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1int, jint,
                     duckdb_v2_value_create_int(factory, in_value, &value, ERR_OUT))
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_bigint
+ * Signature: (Ljava/nio/ByteBuffer;J)Ljava/nio/ByteBuffer;
+ */
 VALUE_CREATE_SCALAR(Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1bigint, jlong,
                     duckdb_v2_value_create_bigint(factory, in_value, &value, ERR_OUT))
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_float
+ * Signature: (Ljava/nio/ByteBuffer;F)Ljava/nio/ByteBuffer;
+ */
 VALUE_CREATE_SCALAR(Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1float, jfloat,
                     duckdb_v2_value_create_float(factory, in_value, &value, ERR_OUT))
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_double
+ * Signature: (Ljava/nio/ByteBuffer;D)Ljava/nio/ByteBuffer;
+ */
 VALUE_CREATE_SCALAR(Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1double, jdouble,
                     duckdb_v2_value_create_double(factory, in_value, &value, ERR_OUT))
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_date
+ * Signature: (Ljava/nio/ByteBuffer;I)Ljava/nio/ByteBuffer;
+ */
 VALUE_CREATE_SCALAR(Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1date, jint,
                     duckdb_v2_value_create_date(factory, in_value, &value, ERR_OUT))
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_time
+ * Signature: (Ljava/nio/ByteBuffer;J)Ljava/nio/ByteBuffer;
+ */
 VALUE_CREATE_SCALAR(Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1time, jlong,
                     duckdb_v2_value_create_time(factory, in_value, &value, ERR_OUT))
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_timestamp
+ * Signature: (Ljava/nio/ByteBuffer;J)Ljava/nio/ByteBuffer;
+ */
 VALUE_CREATE_SCALAR(Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1timestamp, jlong,
                     duckdb_v2_value_create_timestamp(factory, in_value, &value, ERR_OUT))
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_timestamp_ns
+ * Signature: (Ljava/nio/ByteBuffer;J)Ljava/nio/ByteBuffer;
+ */
 VALUE_CREATE_SCALAR(Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1timestamp_1ns, jlong,
                     duckdb_v2_value_create_timestamp_ns(factory, in_value, &value, ERR_OUT))
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_timestamp_tz
+ * Signature: (Ljava/nio/ByteBuffer;J)Ljava/nio/ByteBuffer;
+ */
 VALUE_CREATE_SCALAR(Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1timestamp_1tz, jlong,
                     duckdb_v2_value_create_timestamp_tz(factory, in_value, &value, ERR_OUT))
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_null
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1null(JNIEnv *env, jclass,
                                                                                          jobject factory_buf,
                                                                                          jobject type_buf) {
@@ -408,6 +624,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1crea
 	return make_ptr_buf(env, value);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_hugeint
+ * Signature: (Ljava/nio/ByteBuffer;JJ)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1hugeint(JNIEnv *env, jclass,
                                                                                             jobject factory_buf,
                                                                                             jlong lower, jlong upper) {
@@ -418,6 +639,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1crea
 	return make_ptr_buf(env, value);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_uuid
+ * Signature: (Ljava/nio/ByteBuffer;JJ)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1uuid(JNIEnv *env, jclass,
                                                                                          jobject factory_buf,
                                                                                          jlong lower, jlong upper) {
@@ -428,6 +654,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1crea
 	return make_ptr_buf(env, value);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_decimal
+ * Signature: (Ljava/nio/ByteBuffer;JJII)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1decimal(JNIEnv *env, jclass,
                                                                                             jobject factory_buf,
                                                                                             jlong lower, jlong upper,
@@ -441,6 +672,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1crea
 	return make_ptr_buf(env, value);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_varchar
+ * Signature: (Ljava/nio/ByteBuffer;[B)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1varchar(JNIEnv *env, jclass,
                                                                                             jobject factory_buf,
                                                                                             jbyteArray in_value_j) {
@@ -454,6 +690,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1crea
 	return make_ptr_buf(env, value);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_blob
+ * Signature: (Ljava/nio/ByteBuffer;[B)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1blob(JNIEnv *env, jclass,
                                                                                          jobject factory_buf,
                                                                                          jbyteArray in_value_j) {
@@ -467,6 +708,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1crea
 	return make_ptr_buf(env, value);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_list
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;[Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 // The child values are borrowed for the call
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1list(JNIEnv *env, jclass,
                                                                                          jobject factory_buf,
@@ -486,6 +732,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1crea
 	return make_ptr_buf(env, value);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_struct
+ * Signature: (Ljava/nio/ByteBuffer;[[B[Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1struct(JNIEnv *env, jclass,
                                                                                            jobject factory_buf,
                                                                                            jobjectArray names_j,
@@ -522,6 +773,12 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1crea
 	return make_ptr_buf(env, value);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_map
+ * Signature:
+ * (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;[Ljava/nio/ByteBuffer;[Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1map(
     JNIEnv *env, jclass, jobject factory_buf, jobject key_type_buf, jobject value_type_buf, jobjectArray keys_j,
     jobjectArray values_j) {
@@ -550,6 +807,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1crea
 	return make_ptr_buf(env, value);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_type
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1type(JNIEnv *env, jclass,
                                                                                          jobject factory_buf,
                                                                                          jobject type_buf) {
@@ -563,6 +825,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1crea
 	return make_ptr_buf(env, value);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_to_string
+ * Signature: (Ljava/nio/ByteBuffer;)[B
+ */
 JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1to_1string(JNIEnv *env, jclass,
                                                                                           jobject value_buf) {
 	CHECK_BUF_RET(value, value_buf, duckdb_v2_value_handle, "value", nullptr);
@@ -575,12 +842,22 @@ JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1t
 
 /* --- vectors --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_vector_flatten
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1vector_1flatten(JNIEnv *env, jclass,
                                                                                   jobject vector_buf) {
 	CHECK_BUF(vector, vector_buf, duckdb_v2_vector_handle, "vector");
 	CALL_V2(duckdb_v2_vector_flatten(vector, ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_vector_get_value
+ * Signature: (Ljava/nio/ByteBuffer;J)Ljava/nio/ByteBuffer;
+ */
 // The returned value is owned by the caller
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1vector_1get_1value(JNIEnv *env, jclass,
                                                                                         jobject vector_buf, jlong row) {
@@ -596,6 +873,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1vector_1get
 
 /* --- logical type parameters --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_logical_type_get_param_count
+ * Signature: (Ljava/nio/ByteBuffer;)J
+ */
 JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1logical_1type_1get_1param_1count(JNIEnv *env, jclass,
                                                                                                     jobject type_buf) {
 	auto type = logical_type_buf_to_logical_type(env, type_buf);
@@ -607,6 +889,11 @@ JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1logical_1type
 	return uint64_to_jlong(count);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_logical_type_get_param_value
+ * Signature: (Ljava/nio/ByteBuffer;J)Ljava/nio/ByteBuffer;
+ */
 // The returned value is owned by the caller
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1logical_1type_1get_1param_1value(JNIEnv *env,
                                                                                                       jclass,
@@ -627,6 +914,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1logical_1ty
 	return make_ptr_buf(env, value);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_logical_type_get_param_name
+ * Signature: (Ljava/nio/ByteBuffer;J)[B
+ */
 // Returns null for a positional parameter
 JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1logical_1type_1get_1param_1name(
     JNIEnv *env, jclass, jobject type_buf, jlong index) {
@@ -649,6 +941,11 @@ JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1logical_
 	return make_jbyteArray(env, name, name_len);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_get_type
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 // Unwraps the type of a TYPE value, the returned type is owned by the caller
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1get_1type(JNIEnv *env, jclass,
                                                                                       jobject value_buf) {
@@ -660,6 +957,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1get_
 
 /* --- configuration --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_connection_get_config
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 // The returned config is borrowed from the connection
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_1get_1config(JNIEnv *env, jclass,
                                                                                              jobject conn_buf) {
@@ -669,6 +971,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_
 	return make_ptr_buf(env, config);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_config_get_option_value
+ * Signature: (Ljava/nio/ByteBuffer;[B)Ljava/nio/ByteBuffer;
+ */
 // The returned value is owned by the caller
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1get_1option_1value(JNIEnv *env, jclass,
                                                                                                 jobject config_buf,
@@ -686,6 +993,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1get
 
 /* --- transitional --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_chunked_result_create
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 // Wraps the result into a chunked result of the bindings API, the holder takes the ownership of the result
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1chunked_1result_1create(JNIEnv *env, jclass,
                                                                                              jobject result_buf) {
@@ -701,6 +1013,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1chunked_1re
 
 /* --- variants --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_variant_to_value
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 // The returned value is owned by the caller
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1variant_1to_1value(JNIEnv *env, jclass,
                                                                                                jobject value_buf) {
@@ -730,6 +1047,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1cast
 	return make_ptr_buf(env, out_value);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_get_logical_type
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 // The returned type is owned by the caller
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1get_1logical_1type(JNIEnv *env, jclass,
                                                                                                jobject value_buf) {
@@ -739,6 +1061,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1get_
 	return make_logical_type_buf(env, type);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_vector_set_value
+ * Signature: (Ljava/nio/ByteBuffer;JLjava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1vector_1set_1value(JNIEnv *env, jclass,
                                                                                      jobject vector_buf, jlong row,
                                                                                      jobject value_buf) {
@@ -751,6 +1078,11 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1vector_1set_1v
 	CALL_V2(duckdb_v2_vector_set_value(vector, idx, value, ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_vector_set_size
+ * Signature: (Ljava/nio/ByteBuffer;J)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1vector_1set_1size(JNIEnv *env, jclass,
                                                                                     jobject vector_buf, jlong size) {
 	CHECK_BUF(vector, vector_buf, duckdb_v2_vector_handle, "vector");
@@ -763,6 +1095,11 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1vector_1set_1s
 
 /* --- appending --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_logical_type_copy
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 // The returned type is owned by the caller
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1logical_1type_1copy(JNIEnv *env, jclass,
                                                                                          jobject type_buf) {
@@ -775,6 +1112,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1logical_1ty
 	return make_logical_type_buf(env, copy);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_vector_get_size
+ * Signature: (Ljava/nio/ByteBuffer;)J
+ */
 JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1vector_1get_1size(JNIEnv *env, jclass,
                                                                                      jobject vector_buf) {
 	CHECK_BUF_RET(vector, vector_buf, duckdb_v2_vector_handle, "vector", 0);
@@ -783,6 +1125,11 @@ JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1vector_1get_1
 	return uint64_to_jlong(size);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_column_data_collection_create
+ * Signature: (Ljava/nio/ByteBuffer;[Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1data_1collection_1create(
     JNIEnv *env, jclass, jobject factory_buf, jobjectArray types_j) {
 	CHECK_BUF_RET(factory, factory_buf, duckdb_v2_factory_handle, "factory", nullptr);
@@ -803,18 +1150,33 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1dat
 	return make_ptr_buf(env, collection);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_column_data_collection_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1data_1collection_1destroy(
     JNIEnv *env, jclass, jobject collection_buf) {
 	CHECK_BUF(collection, collection_buf, duckdb_v2_column_data_collection_handle, "collection");
 	duckdb_v2_column_data_collection_destroy(&collection);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_column_data_collection_clear
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1data_1collection_1clear(
     JNIEnv *env, jclass, jobject collection_buf) {
 	CHECK_BUF(collection, collection_buf, duckdb_v2_column_data_collection_handle, "collection");
 	CALL_V2(duckdb_v2_column_data_collection_clear(collection, ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_column_data_collection_row_count
+ * Signature: (Ljava/nio/ByteBuffer;)J
+ */
 JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1data_1collection_1row_1count(
     JNIEnv *env, jclass, jobject collection_buf) {
 	CHECK_BUF_RET(collection, collection_buf, duckdb_v2_column_data_collection_handle, "collection", 0);
@@ -823,6 +1185,11 @@ JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1data_
 	return uint64_to_jlong(count);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_column_data_collection_append_state_create
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1data_1collection_1append_1state_1create(
     JNIEnv *env, jclass, jobject collection_buf) {
 	CHECK_BUF_RET(collection, collection_buf, duckdb_v2_column_data_collection_handle, "collection", nullptr);
@@ -831,12 +1198,22 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1dat
 	return make_ptr_buf(env, state);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_column_data_collection_append_state_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1data_1collection_1append_1state_1destroy(
     JNIEnv *env, jclass, jobject state_buf) {
 	CHECK_BUF(state, state_buf, duckdb_v2_column_data_collection_append_state_handle, "append state");
 	duckdb_v2_column_data_collection_append_state_destroy(&state);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_column_data_collection_append
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)V
+ */
 // The chunk is borrowed for the call
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1data_1collection_1append(
     JNIEnv *env, jclass, jobject collection_buf, jobject state_buf, jobject chunk_buf) {
@@ -849,6 +1226,11 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1data_1
 	CALL_V2(duckdb_v2_column_data_collection_append(collection, state, chunk, ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_statement_add_collection
+ * Signature: (Ljava/nio/ByteBuffer;[BLjava/nio/ByteBuffer;[[B)V
+ */
 // Binds the collection to the statement under the name, the collection must outlive the statement executions
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1statement_1add_1collection(
     JNIEnv *env, jclass, jobject st_buf, jbyteArray name_j, jobject collection_buf, jobjectArray names_j) {
@@ -880,12 +1262,22 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1statement_1add
 
 /* --- environments, instances and connections --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_environment_create
+ * Signature: ()Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1environment_1create(JNIEnv *env, jclass) {
 	duckdb_v2_environment_handle environment = nullptr;
 	CALL_V2(duckdb_v2_environment_create(&environment, ERR_OUT), nullptr);
 	return make_ptr_buf(env, environment);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_environment_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1environment_1destroy(JNIEnv *env, jclass,
                                                                                        jobject env_buf) {
 	CHECK_BUF(environment, env_buf, duckdb_v2_environment_handle, "environment");
@@ -926,6 +1318,11 @@ struct OptionPointers {
 	}
 };
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_instance_create_with_options
+ * Signature: (Ljava/nio/ByteBuffer;[[B[[B)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1instance_1create_1with_1options(
     JNIEnv *env, jclass, jobject env_buf, jobjectArray names_j, jobjectArray values_j) {
 	CHECK_BUF_RET(environment, env_buf, duckdb_v2_environment_handle, "environment", nullptr);
@@ -982,6 +1379,11 @@ static void instance_init_trampoline(duckdb_v2_instance_handle instance, void *u
 	}
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_instance_open_shared
+ * Signature: (Ljava/nio/ByteBuffer;[B[[B[[BLorg/duckdb/DuckDBBindings/InstanceInit;)Ljava/nio/ByteBuffer;
+ */
 // Opens the shared instance of the path, the initializer is called with the instance when it is created
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1instance_1open_1shared(
     JNIEnv *env, jclass, jobject env_buf, jbyteArray path_j, jobjectArray names_j, jobjectArray values_j,
@@ -1011,6 +1413,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1instance_1o
 	return make_ptr_buf(env, instance);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_instance_attach
+ * Signature: (Ljava/nio/ByteBuffer;[B[BZ)V
+ */
 // The name can be null
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1instance_1attach(JNIEnv *env, jclass,
                                                                                    jobject instance_buf,
@@ -1029,12 +1436,22 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1instance_1atta
 	                                  path.size(), nullptr, make_default == JNI_TRUE, ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_instance_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1instance_1destroy(JNIEnv *env, jclass,
                                                                                     jobject instance_buf) {
 	CHECK_BUF(instance, instance_buf, duckdb_v2_instance_handle, "instance");
 	duckdb_v2_instance_destroy(&instance);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_instance_get_config
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 // The returned config is borrowed from the instance
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1instance_1get_1config(JNIEnv *env, jclass,
                                                                                            jobject instance_buf) {
@@ -1044,6 +1461,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1instance_1g
 	return make_ptr_buf(env, config);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_connection_create
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_1create(JNIEnv *env, jclass,
                                                                                         jobject instance_buf) {
 	CHECK_BUF_RET(instance, instance_buf, duckdb_v2_instance_handle, "instance", nullptr);
@@ -1052,6 +1474,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_
 	return make_ptr_buf(env, conn);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_connection_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_1destroy(JNIEnv *env, jclass,
                                                                                       jobject conn_buf) {
 	CHECK_BUF(conn, conn_buf, duckdb_v2_connection_handle, "connection");
@@ -1060,6 +1487,11 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_1de
 
 /* --- configuration --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_config_set_option_text
+ * Signature: (Ljava/nio/ByteBuffer;[B[BI)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1set_1option_1text(
     JNIEnv *env, jclass, jobject config_buf, jbyteArray name_j, jbyteArray value_j, jint scope) {
 	CHECK_BUF(config, config_buf, duckdb_v2_config_handle, "config");
@@ -1072,6 +1504,11 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1set_1o
 	                                         static_cast<DUCKDB_V2_SETTING_SCOPE>(scope), ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_config_set_option_value
+ * Signature: (Ljava/nio/ByteBuffer;[BLjava/nio/ByteBuffer;I)V
+ */
 // The value is borrowed for the call
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1set_1option_1value(
     JNIEnv *env, jclass, jobject config_buf, jbyteArray name_j, jobject value_buf, jint scope) {
@@ -1085,6 +1522,11 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1set_1o
 	                                          static_cast<DUCKDB_V2_SETTING_SCOPE>(scope), ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_config_get_option_count
+ * Signature: (Ljava/nio/ByteBuffer;)J
+ */
 JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1get_1option_1count(JNIEnv *env, jclass,
                                                                                               jobject config_buf) {
 	CHECK_BUF_RET(config, config_buf, duckdb_v2_config_handle, "config", 0);
@@ -1093,6 +1535,11 @@ JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1get_1
 	return uint64_to_jlong(count);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_config_get_option_by_index
+ * Signature: (Ljava/nio/ByteBuffer;J)Ljava/nio/ByteBuffer;
+ */
 // The returned option is owned by the caller
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1get_1option_1by_1index(JNIEnv *env, jclass,
                                                                                                     jobject config_buf,
@@ -1107,6 +1554,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1get
 	return make_ptr_buf(env, option);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_option_get_name
+ * Signature: (Ljava/nio/ByteBuffer;)[B
+ */
 JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1option_1get_1name(JNIEnv *env, jclass,
                                                                                           jobject option_buf) {
 	CHECK_BUF_RET(option, option_buf, duckdb_v2_option_handle, "option", nullptr);
@@ -1116,6 +1568,11 @@ JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1option_1
 	return make_jbyteArray(env, name, name_len);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_option_supports_scope
+ * Signature: (Ljava/nio/ByteBuffer;I)Z
+ */
 JNIEXPORT jboolean JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1option_1supports_1scope(JNIEnv *env, jclass,
                                                                                               jobject option_buf,
                                                                                               jint scope) {
@@ -1126,12 +1583,22 @@ JNIEXPORT jboolean JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1option_1su
 	return supported ? JNI_TRUE : JNI_FALSE;
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_option_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1option_1destroy(JNIEnv *env, jclass,
                                                                                   jobject option_buf) {
 	CHECK_BUF(option, option_buf, duckdb_v2_option_handle, "option");
 	duckdb_v2_option_destroy(&option);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_config_get_option_value_scoped
+ * Signature: (Ljava/nio/ByteBuffer;[B[I)Ljava/nio/ByteBuffer;
+ */
 // Reads the option value, the scope that the value comes from is written to scope_out[0] when it is given
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1get_1option_1value_1scoped(
     JNIEnv *env, jclass, jobject config_buf, jbyteArray name_j, jintArray scope_out) {
@@ -1152,6 +1619,11 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1get
 
 /* --- custom options --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_custom_option_create
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1option_1create(JNIEnv *env, jclass,
                                                                                             jobject factory_buf) {
 	CHECK_BUF_RET(factory, factory_buf, duckdb_v2_factory_handle, "factory", nullptr);
@@ -1160,12 +1632,22 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1opt
 	return make_ptr_buf(env, option);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_custom_option_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1option_1destroy(JNIEnv *env, jclass,
                                                                                           jobject option_buf) {
 	CHECK_BUF(option, option_buf, duckdb_v2_custom_option_handle, "custom option");
 	duckdb_v2_custom_option_destroy(&option);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_custom_option_set_name
+ * Signature: (Ljava/nio/ByteBuffer;[B)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1option_1set_1name(JNIEnv *env, jclass,
                                                                                             jobject option_buf,
                                                                                             jbyteArray name_j) {
@@ -1177,6 +1659,11 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1option
 	CALL_V2(duckdb_v2_custom_option_set_name(option, name.data(), name.size(), ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_custom_option_set_type
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)V
+ */
 // The type is borrowed for the call
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1option_1set_1type(JNIEnv *env, jclass,
                                                                                             jobject option_buf,
@@ -1189,6 +1676,11 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1option
 	CALL_V2(duckdb_v2_custom_option_set_type(option, type, ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_custom_option_set_default_value
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)V
+ */
 // The value is borrowed for the call
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1option_1set_1default_1value(
     JNIEnv *env, jclass, jobject option_buf, jobject value_buf) {
@@ -1197,6 +1689,11 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1option
 	CALL_V2(duckdb_v2_custom_option_set_default_value(option, value, ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_custom_option_set_description
+ * Signature: (Ljava/nio/ByteBuffer;[B)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1option_1set_1description(
     JNIEnv *env, jclass, jobject option_buf, jbyteArray description_j) {
 	CHECK_BUF(option, option_buf, duckdb_v2_custom_option_handle, "custom option");
@@ -1207,12 +1704,22 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1option
 	CALL_V2(duckdb_v2_custom_option_set_description(option, description.data(), description.size(), ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_custom_option_set_default_scope
+ * Signature: (Ljava/nio/ByteBuffer;I)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1option_1set_1default_1scope(
     JNIEnv *env, jclass, jobject option_buf, jint scope) {
 	CHECK_BUF(option, option_buf, duckdb_v2_custom_option_handle, "custom option");
 	CALL_V2(duckdb_v2_custom_option_set_default_scope(option, static_cast<DUCKDB_V2_SETTING_SCOPE>(scope), ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_custom_option_set_supports_scope
+ * Signature: (Ljava/nio/ByteBuffer;IZ)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1option_1set_1supports_1scope(
     JNIEnv *env, jclass, jobject option_buf, jint scope, jboolean supported) {
 	CHECK_BUF(option, option_buf, duckdb_v2_custom_option_handle, "custom option");
@@ -1220,6 +1727,11 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1custom_1option
 	                                                   supported == JNI_TRUE, ERR_OUT), );
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_connection_register_custom_option
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)V
+ */
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_1register_1custom_1option(
     JNIEnv *env, jclass, jobject conn_buf, jobject option_buf) {
 	CHECK_BUF(conn, conn_buf, duckdb_v2_connection_handle, "connection");
@@ -1233,6 +1745,11 @@ static void text_sink(const char *text, idx_t text_length, void *user_data, duck
 	static_cast<std::string *>(user_data)->assign(text, text_length);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_connection_get_profiling_information
+ * Signature: (Ljava/nio/ByteBuffer;[B)[B
+ */
 // The profiling information of the last query of the connection in the format ("" is the default one)
 JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_1get_1profiling_1information(
     JNIEnv *env, jclass, jobject conn_buf, jbyteArray format_j) {
@@ -1250,6 +1767,11 @@ JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connecti
 
 /* --- reading strings --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_vector_get_long_strings
+ * Signature: (Ljava/nio/ByteBuffer;[II[I)[B
+ */
 // Copies the strings (or BLOBs) of the rows of the vector data, that do not fit into the 16 bytes of the entry, into
 // one array. The string of the i-th row is at [offsets_out[i], offsets_out[i + 1]) of the result. The short strings are
 // read from the data buffer on Java side, without any call.
@@ -1299,6 +1821,11 @@ JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1vector_1
 	return res;
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_vector_cast
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)V
+ */
 // Casts the rows of the source vector to the type of the target vector, the target is replaced by the result
 JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1vector_1cast(JNIEnv *env, jclass, jobject factory_buf,
                                                                                jobject source_buf, jobject target_buf) {
@@ -1311,6 +1838,11 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1vector_1cast(J
 
 /* --- bulk reads --- */
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_schema_get_field_names
+ * Signature: (Ljava/nio/ByteBuffer;)[[B
+ */
 // The names of all the fields of the schema
 JNIEXPORT jobjectArray JNICALL
 Java_org_duckdb_DuckDBBindings_duckdb_1v2_1schema_1get_1field_1names(JNIEnv *env, jclass, jobject schema_buf) {
@@ -1336,6 +1868,11 @@ Java_org_duckdb_DuckDBBindings_duckdb_1v2_1schema_1get_1field_1names(JNIEnv *env
 	return res;
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_schema_get_field_type_ids
+ * Signature: (Ljava/nio/ByteBuffer;)[I
+ */
 // The type IDs (of the C API v1) of all the fields of the schema
 JNIEXPORT jintArray JNICALL
 Java_org_duckdb_DuckDBBindings_duckdb_1v2_1schema_1get_1field_1type_1ids(JNIEnv *env, jclass, jobject schema_buf) {
@@ -1357,6 +1894,11 @@ Java_org_duckdb_DuckDBBindings_duckdb_1v2_1schema_1get_1field_1type_1ids(JNIEnv 
 	return res;
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_config_get_bool_option
+ * Signature: (Ljava/nio/ByteBuffer;[B)I
+ */
 // Reads a BOOLEAN option, returns 1 or 0, or -1 if the option is not set or is not a BOOLEAN
 JNIEXPORT jint JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1get_1bool_1option(JNIEnv *env, jclass,
                                                                                             jobject config_buf,
