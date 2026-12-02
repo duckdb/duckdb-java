@@ -82,6 +82,69 @@ public class TestAppender {
         }
     }
 
+    private static void assertDefaultRows(Statement stmt, String table, int col1, String col2) throws Exception {
+        try (ResultSet rs = stmt.executeQuery("SELECT col1, col2 FROM " + table + " ORDER BY col1")) {
+            assertTrue(rs.next());
+            assertEquals(rs.getInt(1), 1);
+            assertEquals(rs.getString(2), "explicit");
+            assertTrue(rs.next());
+            assertEquals(rs.getInt(1), col1);
+            assertEquals(rs.getString(2), col2);
+            assertFalse(rs.next());
+        }
+    }
+
+    private static void appendDefaultRows(DuckDBAppender appender) throws Exception {
+        try {
+            appender.beginRow().append(1).append("explicit").endRow();
+            appender.beginRow().appendDefault().appendDefault().endRow();
+            assertEquals(appender.flush(), 2L);
+        } finally {
+            appender.close();
+        }
+    }
+
+    public static void test_appender_default_table_name_case() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+
+            stmt.execute("CREATE SCHEMA \"Sch1\"");
+            stmt.execute("CREATE TABLE \"Sch1\".\"Tab1\"(col1 INTEGER DEFAULT 42, col2 VARCHAR DEFAULT 'foo')");
+            // the names are matched like in SQL, regardless of the case
+            appendDefaultRows(conn.createAppender("sch1", "tab1"));
+            assertDefaultRows(stmt, "\"Sch1\".\"Tab1\"", 42, "foo");
+            stmt.execute("DELETE FROM \"Sch1\".\"Tab1\"");
+            appendDefaultRows(conn.createAppender("MEMORY", "SCH1", "TAB1"));
+            assertDefaultRows(stmt, "\"Sch1\".\"Tab1\"", 42, "foo");
+        }
+    }
+
+    public static void test_appender_default_same_table_name() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+
+            // the tables with the same name have different default values
+            stmt.execute("CREATE TABLE main.tab1(col1 INTEGER DEFAULT 42, col2 VARCHAR DEFAULT 'foo')");
+            stmt.execute("CREATE SCHEMA sch1");
+            stmt.execute("CREATE TABLE sch1.tab1(col1 INTEGER DEFAULT 43, col2 VARCHAR DEFAULT 'bar')");
+            stmt.execute("ATTACH ':memory:' AS db1");
+            stmt.execute("CREATE TABLE db1.main.tab1(col1 INTEGER DEFAULT 44, col2 VARCHAR DEFAULT 'baz')");
+
+            appendDefaultRows(conn.createAppender("tab1"));
+            assertDefaultRows(stmt, "memory.main.tab1", 42, "foo");
+            appendDefaultRows(conn.createAppender("sch1", "tab1"));
+            assertDefaultRows(stmt, "memory.sch1.tab1", 43, "bar");
+            appendDefaultRows(conn.createAppender("db1", "main", "tab1"));
+            assertDefaultRows(stmt, "db1.main.tab1", 44, "baz");
+
+            // the temporary table is the one that the name without a schema is resolved to
+            stmt.execute("CREATE TEMPORARY TABLE tab1(col1 INTEGER DEFAULT 45, col2 VARCHAR DEFAULT 'boo')");
+            appendDefaultRows(conn.createAppender("tab1"));
+            assertDefaultRows(stmt, "temp.main.tab1", 45, "boo");
+            assertDefaultRows(stmt, "memory.main.tab1", 42, "foo");
+        }
+    }
+
     public static void test_appender_generated_column() throws Exception {
         try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
              Statement stmt = conn.createStatement()) {

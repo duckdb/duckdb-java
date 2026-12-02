@@ -17,9 +17,8 @@ final class DuckDBV2Appender {
     private static final byte[] BUFFER_NAME = "__duckdb_appender_buffer".getBytes(UTF_8);
 
     private final DuckDBConnection conn;
-    private final String catalog;
-    private final String schema;
-    private final String table;
+    // the catalog, the schema and the name of the table that the name of the table is resolved to
+    private final String[] resolvedName;
     private final ByteBuffer[] types;
     // the indexes of the columns in the table, that can also have generated columns
     private final int[] tableColumns;
@@ -30,12 +29,9 @@ final class DuckDBV2Appender {
     private List<String> defaults;
     private String error = "";
 
-    private DuckDBV2Appender(DuckDBConnection conn, String catalog, String schema, String table, ByteBuffer[] types,
-                             int[] tableColumns) {
+    private DuckDBV2Appender(DuckDBConnection conn, String[] resolvedName, ByteBuffer[] types, int[] tableColumns) {
         this.conn = conn;
-        this.catalog = catalog;
-        this.schema = schema;
-        this.table = table;
+        this.resolvedName = resolvedName;
         this.types = types;
         this.tableColumns = tableColumns;
     }
@@ -76,6 +72,7 @@ final class DuckDBV2Appender {
 
         // The columns that can be appended to: the generated columns are computed by the engine
         String qualified;
+        String[] resolvedName;
         List<ByteBuffer> typeList = new ArrayList<>();
         List<String> nameList = new ArrayList<>();
         List<Integer> tableColumnList = new ArrayList<>();
@@ -89,6 +86,13 @@ final class DuckDBV2Appender {
             // the name that the lookup landed on, it does not depend on the search path
             resolved = duckdb_v2_table_description_get_qname(description);
             qualified = new String(duckdb_v2_qname_render(resolved), UTF_8);
+            resolvedName = new String[(int) duckdb_v2_qname_get_part_count(resolved)];
+            for (int i = 0; i < resolvedName.length; i++) {
+                resolvedName[i] = new String(duckdb_v2_qname_get_part(resolved, i), UTF_8);
+            }
+            if (resolvedName.length != 3) {
+                throw new SQLException("Invalid Input Error: cannot resolve the name of the table " + qualified);
+            }
             int count = (int) duckdb_v2_table_description_get_column_count(description);
             for (int i = 0; i < count; i++) {
                 ByteBuffer column = duckdb_v2_table_description_get_column(description, i);
@@ -137,7 +141,7 @@ final class DuckDBV2Appender {
         String insert =
             "INSERT INTO " + qualified + " (" + columns + ") SELECT * FROM " + new String(BUFFER_NAME, UTF_8);
 
-        DuckDBV2Appender appender = new DuckDBV2Appender(conn, catalog, schema, table, types, tableColumns);
+        DuckDBV2Appender appender = new DuckDBV2Appender(conn, resolvedName, types, tableColumns);
         boolean ok = false;
         try {
             appender.statement = parseSingle(connHandle, insert);
@@ -245,15 +249,12 @@ final class DuckDBV2Appender {
     int appendDefaultToChunk(ByteBuffer chunk, long col, long row) {
         try {
             if (defaults == null) {
-                // the default values of all columns of the table, in the order of the columns
-                String sql = "SELECT column_default FROM duckdb_columns() WHERE table_name = " + quoteLiteral(table);
-                if (schema != null) {
-                    sql += " AND schema_name = " + quoteLiteral(schema);
-                }
-                if (catalog != null) {
-                    sql += " AND database_name = " + quoteLiteral(catalog);
-                }
-                sql += " ORDER BY column_index";
+                // The default values of all columns of the table, in the order of the columns. The table is looked
+                // up by its resolved name, that has the casing that the table was created with: the tables with the
+                // same name in the other schemas and catalogs are not matched.
+                String sql = "SELECT column_default FROM duckdb_columns() WHERE database_name = " +
+                             quoteLiteral(resolvedName[0]) + " AND schema_name = " + quoteLiteral(resolvedName[1]) +
+                             " AND table_name = " + quoteLiteral(resolvedName[2]) + " ORDER BY column_index";
                 defaults = DuckDBCore.queryStrings(conn, sql);
             }
             ByteBuffer vec = duckdb_data_chunk_get_vector(chunk, col);
