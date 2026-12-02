@@ -483,6 +483,15 @@ public class DuckDBBindings {
     static native void duckdb_v2_statement_add_collection(ByteBuffer statement, byte[] name, ByteBuffer collection,
                                                           byte[][] column_names) throws SQLException;
 
+    // object cache
+
+    // the returned object cache is borrowed from the instance
+    static native ByteBuffer duckdb_v2_instance_get_object_cache(ByteBuffer instance) throws SQLException;
+
+    // returns the bytes of the entry, that is created with the given bytes (and is never evicted) if there is none
+    static native byte[] duckdb_v2_object_cache_get_or_create(ByteBuffer cache, byte[] type, byte[] key, byte[] data)
+        throws SQLException;
+
     // qualified names and table descriptions
 
     // creates a qualified name from one to three parts, outermost first, it is owned by the caller

@@ -2150,3 +2150,70 @@ JNIEXPORT jboolean JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1de
 	CALL_V2(duckdb_v2_column_description_has_generated(column, &has_generated, ERR_OUT), JNI_FALSE);
 	return has_generated ? JNI_TRUE : JNI_FALSE;
 }
+
+/* --- object cache --- */
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_instance_get_object_cache
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
+// The returned object cache is borrowed from the instance and must not be destroyed
+JNIEXPORT jobject JNICALL
+Java_org_duckdb_DuckDBBindings_duckdb_1v2_1instance_1get_1object_1cache(JNIEnv *env, jclass, jobject instance_buf) {
+	CHECK_BUF_RET(instance, instance_buf, duckdb_v2_instance_handle, "instance", nullptr);
+	duckdb_v2_object_cache_handle cache = nullptr;
+	CALL_V2(duckdb_v2_instance_get_object_cache(instance, &cache, ERR_OUT), nullptr);
+	return make_ptr_buf(env, cache);
+}
+
+// The data of a new entry is a copy of the bytes, the entry is pinned: it is kept for as long as the instance lives
+static void object_cache_create_bytes(void *user_data, duckdb_v2_opaque *data, idx_t *size_bytes,
+                                      duckdb_v2_error_info_handle *) {
+	auto bytes = reinterpret_cast<const std::string *>(user_data);
+	data->ptr = new std::string(*bytes);
+	data->destroy = [](void *ptr) {
+		delete reinterpret_cast<std::string *>(ptr);
+	};
+	data->equals = nullptr;
+	*size_bytes = 0;
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_object_cache_get_or_create
+ * Signature: (Ljava/nio/ByteBuffer;[B[B[B)[B
+ */
+// Returns the bytes of the entry. The entry is created with the given bytes if there is none, only one of the
+// concurrent calls creates it.
+JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1object_1cache_1get_1or_1create(
+    JNIEnv *env, jclass, jobject cache_buf, jbyteArray type_j, jbyteArray key_j, jbyteArray data_j) {
+	CHECK_BUF_RET(cache, cache_buf, duckdb_v2_object_cache_handle, "object cache", nullptr);
+	auto type = jbyteArray_to_string(env, type_j);
+	if (env->ExceptionCheck()) {
+		return nullptr;
+	}
+	auto key = jbyteArray_to_string(env, key_j);
+	if (env->ExceptionCheck()) {
+		return nullptr;
+	}
+	auto data = jbyteArray_to_string(env, data_j);
+	if (env->ExceptionCheck()) {
+		return nullptr;
+	}
+	duckdb_v2_object_cache_entry_handle entry = nullptr;
+	CALL_V2(duckdb_v2_object_cache_get_or_create(cache, type.data(), type.size(), key.data(), key.size(),
+	                                             object_cache_create_bytes, &data, &entry, ERR_OUT),
+	        nullptr);
+	void *stored = nullptr;
+	v2_error err;
+	jbyteArray res = nullptr;
+	if (duckdb_v2_object_cache_entry_get_data(entry, &stored, err.out()) != DUCKDB_V2_ERROR_NONE) {
+		throw_v2_error(env, err);
+	} else if (stored != nullptr) {
+		auto bytes = reinterpret_cast<const std::string *>(stored);
+		res = make_jbyteArray(env, bytes->data(), bytes->size());
+	}
+	duckdb_v2_object_cache_entry_destroy(&entry);
+	return res;
+}

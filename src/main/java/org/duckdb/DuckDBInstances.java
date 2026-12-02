@@ -4,7 +4,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.duckdb.DuckDBBindings.*;
 
 import java.nio.ByteBuffer;
-import java.nio.file.Paths;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,8 +37,12 @@ final class DuckDBInstances {
 
     private static final String MEMORY_PREFIX = ":memory:";
 
-    // The addresses of the instances that are not shared are even, of the shared ones are odd
-    private static final AtomicLong NEXT_ADDRESS = new AtomicLong(1);
+    // The addresses of the instances are the ids that are unique in the process, 0 is not used
+    private static final AtomicLong NEXT_ADDRESS = new AtomicLong(0);
+
+    // The entry of the object cache of an instance that keeps the address of the instance
+    private static final byte[] OBJECT_CACHE_TYPE = "duckdb_jdbc.instance".getBytes(UTF_8);
+    private static final byte[] OBJECT_CACHE_ADDRESS_KEY = "address".getBytes(UTF_8);
 
     private static ByteBuffer defaultEnvironment = null;
 
@@ -385,7 +388,14 @@ final class DuckDBInstances {
                 throw new SQLException("Connection Error: " + rawMessage(e.getMessage()), e.getSQLState(),
                                        e.getErrorCode(), e);
             }
-            ref = new InstanceRef(null, instance, hashOfPath(database) | 1L);
+            long address;
+            try {
+                address = sharedInstanceAddress(instance);
+            } catch (SQLException | RuntimeException e) {
+                duckdb_v2_instance_destroy(instance);
+                throw e;
+            }
+            ref = new InstanceRef(null, instance, address);
         } else {
             ByteBuffer environment = duckdb_v2_environment_create();
             ByteBuffer instance = null;
@@ -407,7 +417,7 @@ final class DuckDBInstances {
                 duckdb_v2_environment_destroy(environment);
                 throw e;
             }
-            ref = new InstanceRef(environment, instance, NEXT_ADDRESS.incrementAndGet() << 1);
+            ref = new InstanceRef(environment, instance, NEXT_ADDRESS.incrementAndGet());
         }
         try {
             return new Connected(ref, duckdb_v2_connection_create(ref.instance()));
@@ -417,14 +427,20 @@ final class DuckDBInstances {
         }
     }
 
-    private static long hashOfPath(String database) {
-        String key;
-        try {
-            key = Paths.get(database).toAbsolutePath().normalize().toString();
-        } catch (RuntimeException e) {
-            key = database;
+    /**
+     * The address of an instance that is shared: all the handles to the instance, that are opened with any spelling
+     * of its path, get the same address, and no other instance gets it. The address is kept in the object cache of
+     * the instance, the first handle to the instance stores it there.
+     */
+    private static long sharedInstanceAddress(ByteBuffer instance) throws SQLException {
+        ByteBuffer cache = duckdb_v2_instance_get_object_cache(instance);
+        byte[] candidate = ByteBuffer.allocate(Long.BYTES).putLong(NEXT_ADDRESS.incrementAndGet()).array();
+        byte[] address =
+            duckdb_v2_object_cache_get_or_create(cache, OBJECT_CACHE_TYPE, OBJECT_CACHE_ADDRESS_KEY, candidate);
+        if (address == null || address.length != Long.BYTES) {
+            throw new SQLException("Invalid Input Error: cannot read the address of the instance");
         }
-        return key.hashCode() & 0xffffffffL;
+        return ByteBuffer.wrap(address).getLong();
     }
 
     /** Connects to the instance of the connection, the session settings of the connection are copied. */

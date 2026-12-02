@@ -1121,6 +1121,40 @@ public class TestDuckDBJDBC {
         }
     }
 
+    public static void test_instance_cache_db_address() throws Exception {
+        try (TempDirectory dir = new TempDirectory()) {
+            // the paths of the databases have the same hash code
+            String path1 = dir.path().resolve("Aa.db").toString();
+            String path2 = dir.path().resolve("BB.db").toString();
+            assertEquals(path1.hashCode(), path2.hashCode());
+            try (DuckDBConnection conn1 = DriverManager.getConnection(JDBC_URL + path1).unwrap(DuckDBConnection.class);
+                 DuckDBConnection conn2 = DriverManager.getConnection(JDBC_URL + path2).unwrap(DuckDBConnection.class);
+                 DuckDBConnection conn3 = DriverManager.getConnection(JDBC_URL + path1).unwrap(DuckDBConnection.class);
+                 DuckDBConnection dup = conn2.duplicate()) {
+                assertTrue(conn1.dbAddress != 0);
+                assertTrue(conn2.dbAddress != 0);
+                // different databases
+                assertTrue(conn1.dbAddress != conn2.dbAddress);
+                // the same database
+                assertEquals(conn1.dbAddress, conn3.dbAddress);
+                assertEquals(conn2.dbAddress, dup.dbAddress);
+            }
+            // the instance is destroyed with its last connection, a new instance is not the same database
+            long address1;
+            try (DuckDBConnection conn1 =
+                     DriverManager.getConnection(JDBC_URL + path1).unwrap(DuckDBConnection.class)) {
+                address1 = conn1.dbAddress;
+            }
+            try (DuckDBConnection conn1 = DriverManager.getConnection(JDBC_URL + path1).unwrap(DuckDBConnection.class);
+                 DuckDBConnection conn2 =
+                     DriverManager.getConnection(JDBC_URL + path2).unwrap(DuckDBConnection.class)) {
+                assertTrue(conn1.dbAddress != address1);
+                assertTrue(conn2.dbAddress != address1);
+                assertTrue(conn1.dbAddress != conn2.dbAddress);
+            }
+        }
+    }
+
     public static void test_instance_cache() throws Exception {
         try (TempDirectory dir = new TempDirectory()) {
             String fileUrl = JDBC_URL + dir.path().resolve("instance_cache.db");
