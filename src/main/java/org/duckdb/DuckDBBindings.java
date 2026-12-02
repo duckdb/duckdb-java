@@ -483,6 +483,46 @@ public class DuckDBBindings {
     static native void duckdb_v2_statement_add_collection(ByteBuffer statement, byte[] name, ByteBuffer collection,
                                                           byte[][] column_names) throws SQLException;
 
+    // qualified names and table descriptions
+
+    // creates a qualified name from one to three parts, outermost first, it is owned by the caller
+    static native ByteBuffer duckdb_v2_qname_create(byte[][] parts) throws SQLException;
+
+    static native void duckdb_v2_qname_destroy(ByteBuffer qname) throws SQLException;
+
+    static native long duckdb_v2_qname_get_part_count(ByteBuffer qname) throws SQLException;
+
+    static native byte[] duckdb_v2_qname_get_part(ByteBuffer qname, long index) throws SQLException;
+
+    // the name as SQL text, its parts are quoted where the identifiers require it
+    static native byte[] duckdb_v2_qname_render(ByteBuffer qname) throws SQLException;
+
+    // resolves the name of the table like SQL does, the returned description is owned by the caller
+    static native ByteBuffer duckdb_v2_connection_describe_table(ByteBuffer conn, ByteBuffer qname) throws SQLException;
+
+    static native void duckdb_v2_table_description_destroy(ByteBuffer description) throws SQLException;
+
+    // the resolved name of the table, it is owned by the caller
+    static native ByteBuffer duckdb_v2_table_description_get_qname(ByteBuffer description) throws SQLException;
+
+    // counts all the columns in the declared order, the generated columns included
+    static native long duckdb_v2_table_description_get_column_count(ByteBuffer description) throws SQLException;
+
+    // the returned column description is owned by the caller
+    static native ByteBuffer duckdb_v2_table_description_get_column(ByteBuffer description, long index)
+        throws SQLException;
+
+    static native void duckdb_v2_column_description_destroy(ByteBuffer column) throws SQLException;
+
+    static native byte[] duckdb_v2_column_description_get_name(ByteBuffer column) throws SQLException;
+
+    // the returned type is borrowed from the column description and must not be destroyed
+    static native ByteBuffer duckdb_v2_column_description_get_type(ByteBuffer column) throws SQLException;
+
+    static native boolean duckdb_v2_column_description_has_default(ByteBuffer column) throws SQLException;
+
+    static native boolean duckdb_v2_column_description_has_generated(ByteBuffer column) throws SQLException;
+
     // environments, instances and connections
 
     // the initializer of a new shared instance, called with the instance (that is borrowed for the call)

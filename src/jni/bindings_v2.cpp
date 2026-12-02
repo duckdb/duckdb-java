@@ -1920,3 +1920,233 @@ JNIEXPORT jint JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1config_1get_1b
 	}
 	return res ? 1 : 0;
 }
+
+/* --- qualified names and table descriptions --- */
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_qname_create
+ * Signature: ([[B)Ljava/nio/ByteBuffer;
+ */
+// The parts are ordered outermost first, the returned name is owned by the caller
+JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1qname_1create(JNIEnv *env, jclass,
+                                                                                   jobjectArray parts_j) {
+	std::vector<std::string> parts;
+	jsize count = parts_j == nullptr ? 0 : env->GetArrayLength(parts_j);
+	for (jsize i = 0; i < count; i++) {
+		auto part_arr = reinterpret_cast<jbyteArray>(env->GetObjectArrayElement(parts_j, i));
+		parts.push_back(jbyteArray_to_string(env, part_arr));
+		env->DeleteLocalRef(part_arr);
+		if (env->ExceptionCheck()) {
+			return nullptr;
+		}
+	}
+	std::vector<const char *> part_ptrs;
+	std::vector<idx_t> part_lens;
+	for (auto &part : parts) {
+		part_ptrs.push_back(part.data());
+		part_lens.push_back(part.size());
+	}
+	duckdb_v2_qname_handle qname = nullptr;
+	CALL_V2(duckdb_v2_qname_create(part_ptrs.data(), part_lens.data(), parts.size(), &qname, ERR_OUT), nullptr);
+	return make_ptr_buf(env, qname);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_qname_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
+JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1qname_1destroy(JNIEnv *env, jclass,
+                                                                                 jobject qname_buf) {
+	CHECK_BUF(qname, qname_buf, duckdb_v2_qname_handle, "qualified name");
+	duckdb_v2_qname_destroy(&qname);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_qname_get_part_count
+ * Signature: (Ljava/nio/ByteBuffer;)J
+ */
+JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1qname_1get_1part_1count(JNIEnv *env, jclass,
+                                                                                           jobject qname_buf) {
+	CHECK_BUF_RET(qname, qname_buf, duckdb_v2_qname_handle, "qualified name", 0);
+	idx_t count = 0;
+	CALL_V2(duckdb_v2_qname_get_part_count(qname, &count, ERR_OUT), 0);
+	return uint64_to_jlong(count);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_qname_get_part
+ * Signature: (Ljava/nio/ByteBuffer;J)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1qname_1get_1part(JNIEnv *env, jclass,
+                                                                                         jobject qname_buf,
+                                                                                         jlong index) {
+	CHECK_BUF_RET(qname, qname_buf, duckdb_v2_qname_handle, "qualified name", nullptr);
+	idx_t idx = jlong_to_idx(env, index);
+	if (env->ExceptionCheck()) {
+		return nullptr;
+	}
+	const char *part = nullptr;
+	idx_t part_len = 0;
+	CALL_V2(duckdb_v2_qname_get_part(qname, idx, &part, &part_len, ERR_OUT), nullptr);
+	return make_jbyteArray(env, part, part_len);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_qname_render
+ * Signature: (Ljava/nio/ByteBuffer;)[B
+ */
+// The name as SQL text, its parts are quoted where the identifiers require it
+JNIEXPORT jbyteArray JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1qname_1render(JNIEnv *env, jclass,
+                                                                                      jobject qname_buf) {
+	CHECK_BUF_RET(qname, qname_buf, duckdb_v2_qname_handle, "qualified name", nullptr);
+	idx_t length = 0;
+	CALL_V2(duckdb_v2_qname_render(qname, nullptr, 0, &length, ERR_OUT), nullptr);
+	std::vector<char> text(length + 1);
+	CALL_V2(duckdb_v2_qname_render(qname, text.data(), text.size(), &length, ERR_OUT), nullptr);
+	return make_jbyteArray(env, text.data(), length);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_connection_describe_table
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
+// The name is resolved like the same name in SQL, the returned description is owned by the caller
+JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1connection_1describe_1table(JNIEnv *env, jclass,
+                                                                                                 jobject conn_buf,
+                                                                                                 jobject qname_buf) {
+	CHECK_BUF_RET(conn, conn_buf, duckdb_v2_connection_handle, "connection", nullptr);
+	CHECK_BUF_RET(qname, qname_buf, duckdb_v2_qname_handle, "qualified name", nullptr);
+	duckdb_v2_table_description_handle description = nullptr;
+	CALL_V2(duckdb_v2_connection_describe_table(conn, qname, &description, ERR_OUT), nullptr);
+	return make_ptr_buf(env, description);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_table_description_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
+JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1table_1description_1destroy(JNIEnv *env, jclass,
+                                                                                              jobject desc_buf) {
+	CHECK_BUF(description, desc_buf, duckdb_v2_table_description_handle, "table description");
+	duckdb_v2_table_description_destroy(&description);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_table_description_get_qname
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
+// The resolved name of the table, the returned name is owned by the caller
+JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1table_1description_1get_1qname(JNIEnv *env, jclass,
+                                                                                                    jobject desc_buf) {
+	CHECK_BUF_RET(description, desc_buf, duckdb_v2_table_description_handle, "table description", nullptr);
+	duckdb_v2_qname_handle qname = nullptr;
+	CALL_V2(duckdb_v2_table_description_get_qname(description, &qname, ERR_OUT), nullptr);
+	return make_ptr_buf(env, qname);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_table_description_get_column_count
+ * Signature: (Ljava/nio/ByteBuffer;)J
+ */
+// All the columns are counted, the generated columns included
+JNIEXPORT jlong JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1table_1description_1get_1column_1count(
+    JNIEnv *env, jclass, jobject desc_buf) {
+	CHECK_BUF_RET(description, desc_buf, duckdb_v2_table_description_handle, "table description", 0);
+	idx_t count = 0;
+	CALL_V2(duckdb_v2_table_description_get_column_count(description, &count, ERR_OUT), 0);
+	return uint64_to_jlong(count);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_table_description_get_column
+ * Signature: (Ljava/nio/ByteBuffer;J)Ljava/nio/ByteBuffer;
+ */
+// The returned column description is owned by the caller
+JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1table_1description_1get_1column(JNIEnv *env,
+                                                                                                     jclass,
+                                                                                                     jobject desc_buf,
+                                                                                                     jlong index) {
+	CHECK_BUF_RET(description, desc_buf, duckdb_v2_table_description_handle, "table description", nullptr);
+	idx_t idx = jlong_to_idx(env, index);
+	if (env->ExceptionCheck()) {
+		return nullptr;
+	}
+	duckdb_v2_column_description_handle column = nullptr;
+	CALL_V2(duckdb_v2_table_description_get_column(description, idx, &column, ERR_OUT), nullptr);
+	return make_ptr_buf(env, column);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_column_description_destroy
+ * Signature: (Ljava/nio/ByteBuffer;)V
+ */
+JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1description_1destroy(JNIEnv *env, jclass,
+                                                                                               jobject column_buf) {
+	CHECK_BUF(column, column_buf, duckdb_v2_column_description_handle, "column description");
+	duckdb_v2_column_description_destroy(&column);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_column_description_get_name
+ * Signature: (Ljava/nio/ByteBuffer;)[B
+ */
+JNIEXPORT jbyteArray JNICALL
+Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1description_1get_1name(JNIEnv *env, jclass, jobject column_buf) {
+	CHECK_BUF_RET(column, column_buf, duckdb_v2_column_description_handle, "column description", nullptr);
+	const char *name = nullptr;
+	idx_t name_len = 0;
+	CALL_V2(duckdb_v2_column_description_get_name(column, &name, &name_len, ERR_OUT), nullptr);
+	return make_jbyteArray(env, name, name_len);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_column_description_get_type
+ * Signature: (Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
+// The returned type is borrowed from the column description and must not be destroyed
+JNIEXPORT jobject JNICALL
+Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1description_1get_1type(JNIEnv *env, jclass, jobject column_buf) {
+	CHECK_BUF_RET(column, column_buf, duckdb_v2_column_description_handle, "column description", nullptr);
+	duckdb_v2_logical_type_handle type = nullptr;
+	CALL_V2(duckdb_v2_column_description_get_type(column, &type, ERR_OUT), nullptr);
+	return make_ptr_buf(env, type);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_column_description_has_default
+ * Signature: (Ljava/nio/ByteBuffer;)Z
+ */
+JNIEXPORT jboolean JNICALL
+Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1description_1has_1default(JNIEnv *env, jclass, jobject column_buf) {
+	CHECK_BUF_RET(column, column_buf, duckdb_v2_column_description_handle, "column description", JNI_FALSE);
+	bool has_default = false;
+	CALL_V2(duckdb_v2_column_description_has_default(column, &has_default, ERR_OUT), JNI_FALSE);
+	return has_default ? JNI_TRUE : JNI_FALSE;
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_column_description_has_generated
+ * Signature: (Ljava/nio/ByteBuffer;)Z
+ */
+JNIEXPORT jboolean JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1column_1description_1has_1generated(
+    JNIEnv *env, jclass, jobject column_buf) {
+	CHECK_BUF_RET(column, column_buf, duckdb_v2_column_description_handle, "column description", JNI_FALSE);
+	bool has_generated = false;
+	CALL_V2(duckdb_v2_column_description_has_generated(column, &has_generated, ERR_OUT), JNI_FALSE);
+	return has_generated ? JNI_TRUE : JNI_FALSE;
+}

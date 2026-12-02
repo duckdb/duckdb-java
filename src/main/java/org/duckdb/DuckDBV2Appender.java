@@ -5,11 +5,13 @@ import static org.duckdb.DuckDBBindings.*;
 
 import java.nio.ByteBuffer;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Appends the data chunks to a table, using the C API v2 that has no appender: the chunks are collected into a
- * column data collection, that is read by a prepared {@code INSERT INTO table SELECT * FROM <collection>}.
+ * column data collection, that is read by an {@code INSERT INTO table SELECT * FROM <collection>}. The chunks have
+ * the columns of the table that are not generated.
  */
 final class DuckDBV2Appender {
     private static final byte[] BUFFER_NAME = "__duckdb_appender_buffer".getBytes(UTF_8);
@@ -19,6 +21,8 @@ final class DuckDBV2Appender {
     private final String schema;
     private final String table;
     private final ByteBuffer[] types;
+    // the indexes of the columns in the table, that can also have generated columns
+    private final int[] tableColumns;
     private ByteBuffer statement;
     private ByteBuffer collection;
     private ByteBuffer appendState;
@@ -26,12 +30,14 @@ final class DuckDBV2Appender {
     private List<String> defaults;
     private String error = "";
 
-    private DuckDBV2Appender(DuckDBConnection conn, String catalog, String schema, String table, ByteBuffer[] types) {
+    private DuckDBV2Appender(DuckDBConnection conn, String catalog, String schema, String table, ByteBuffer[] types,
+                             int[] tableColumns) {
         this.conn = conn;
         this.catalog = catalog;
         this.schema = schema;
         this.table = table;
         this.types = types;
+        this.tableColumns = tableColumns;
     }
 
     static String quoteIdentifier(String name) {
@@ -46,51 +52,79 @@ final class DuckDBV2Appender {
         return DuckDBCore.parseSingleStatement(connHandle, sql);
     }
 
-    /** Creates an appender to the table, the catalog and the schema can be null. */
+    private static boolean isEmpty(String name) {
+        return name == null || name.isEmpty();
+    }
+
+    /**
+     * Creates an appender to the table, the catalog and the schema can be null. The name of the table is resolved like
+     * the same name in SQL, the default schema is used when only the catalog is given.
+     */
     static DuckDBV2Appender create(DuckDBConnection conn, String catalog, String schema, String table)
         throws SQLException {
-        StringBuilder qualified = new StringBuilder();
-        if (catalog != null) {
-            qualified.append(quoteIdentifier(catalog)).append('.');
+        List<byte[]> parts = new ArrayList<>();
+        if (!isEmpty(catalog)) {
+            parts.add(catalog.getBytes(UTF_8));
+            parts.add((isEmpty(schema) ? DuckDBConnection.DEFAULT_SCHEMA : schema).getBytes(UTF_8));
+        } else if (!isEmpty(schema)) {
+            parts.add(schema.getBytes(UTF_8));
         }
-        if (schema != null) {
-            qualified.append(quoteIdentifier(schema)).append('.');
-        }
-        qualified.append(quoteIdentifier(table));
+        parts.add(String.valueOf(table).getBytes(UTF_8));
 
         ByteBuffer connHandle = conn.connRef;
         ByteBuffer factory = duckdb_v2_connection_get_factory(connHandle);
 
-        // the columns of the table: binding reports them without reading a row
-        ByteBuffer probe = parseSingle(connHandle, "SELECT * FROM " + qualified);
-        ByteBuffer[] schemas = null;
-        ByteBuffer[] types;
-        String[] names;
+        // The columns that can be appended to: the generated columns are computed by the engine
+        String qualified;
+        List<ByteBuffer> typeList = new ArrayList<>();
+        List<String> nameList = new ArrayList<>();
+        List<Integer> tableColumnList = new ArrayList<>();
+        ByteBuffer requested = duckdb_v2_qname_create(parts.toArray(new byte[0][]));
+        ByteBuffer description = null;
+        ByteBuffer resolved = null;
+        boolean described = false;
+        conn.queryGate.acquireUninterruptibly();
         try {
-            schemas = duckdb_v2_statement_bind(connHandle, probe);
-            int count = (int) duckdb_v2_schema_get_count(schemas[0]);
-            if (count == 0) {
+            description = duckdb_v2_connection_describe_table(connHandle, requested);
+            // the name that the lookup landed on, it does not depend on the search path
+            resolved = duckdb_v2_table_description_get_qname(description);
+            qualified = new String(duckdb_v2_qname_render(resolved), UTF_8);
+            int count = (int) duckdb_v2_table_description_get_column_count(description);
+            for (int i = 0; i < count; i++) {
+                ByteBuffer column = duckdb_v2_table_description_get_column(description, i);
+                try {
+                    if (duckdb_v2_column_description_has_generated(column)) {
+                        continue;
+                    }
+                    typeList.add(duckdb_v2_logical_type_copy(duckdb_v2_column_description_get_type(column)));
+                    nameList.add(new String(duckdb_v2_column_description_get_name(column), UTF_8));
+                    tableColumnList.add(i);
+                } finally {
+                    duckdb_v2_column_description_destroy(column);
+                }
+            }
+            if (typeList.isEmpty()) {
                 throw new SQLException("Invalid Input Error: table " + qualified + " has no columns to append to");
             }
-            types = new ByteBuffer[count];
-            names = new String[count];
-            try {
-                for (int i = 0; i < count; i++) {
-                    types[i] = duckdb_v2_logical_type_copy(duckdb_v2_schema_get_field_type(schemas[0], i));
-                    names[i] = new String(duckdb_v2_schema_get_field_name(schemas[0], i), UTF_8);
-                }
-            } catch (SQLException e) {
-                destroyTypes(types);
-                throw e;
-            }
+            described = true;
         } finally {
-            if (schemas != null) {
-                duckdb_v2_schema_destroy(schemas[0]);
-                if (schemas[1] != null) {
-                    duckdb_v2_schema_destroy(schemas[1]);
-                }
+            conn.queryGate.release();
+            if (!described) {
+                destroyTypes(typeList.toArray(new ByteBuffer[0]));
             }
-            duckdb_v2_sql_statement_destroy(probe);
+            if (resolved != null) {
+                duckdb_v2_qname_destroy(resolved);
+            }
+            if (description != null) {
+                duckdb_v2_table_description_destroy(description);
+            }
+            duckdb_v2_qname_destroy(requested);
+        }
+        ByteBuffer[] types = typeList.toArray(new ByteBuffer[0]);
+        String[] names = nameList.toArray(new String[0]);
+        int[] tableColumns = new int[names.length];
+        for (int i = 0; i < tableColumns.length; i++) {
+            tableColumns[i] = tableColumnList.get(i);
         }
 
         StringBuilder columns = new StringBuilder();
@@ -103,7 +137,7 @@ final class DuckDBV2Appender {
         String insert =
             "INSERT INTO " + qualified + " (" + columns + ") SELECT * FROM " + new String(BUFFER_NAME, UTF_8);
 
-        DuckDBV2Appender appender = new DuckDBV2Appender(conn, catalog, schema, table, types);
+        DuckDBV2Appender appender = new DuckDBV2Appender(conn, catalog, schema, table, types, tableColumns);
         boolean ok = false;
         try {
             appender.statement = parseSingle(connHandle, insert);
@@ -227,7 +261,8 @@ final class DuckDBV2Appender {
             if (duckdb_v2_vector_get_size(vec) <= row) {
                 duckdb_v2_vector_set_size(vec, row + 1);
             }
-            String defaultSql = col < defaults.size() ? defaults.get((int) col) : null;
+            int tableColumn = col >= 0 && col < tableColumns.length ? tableColumns[(int) col] : -1;
+            String defaultSql = tableColumn >= 0 && tableColumn < defaults.size() ? defaults.get(tableColumn) : null;
             ByteBuffer value;
             if (defaultSql != null) {
                 // the default value is an expression, that is evaluated every time as it can be volatile
