@@ -156,32 +156,116 @@ public class TestWideDecimal {
         }
     }
 
+    // a failed execution closes the statement, so every rejected parameter is bound to a new one
+    private static String assertBindRejected(Connection conn, String sql, Object param) throws Exception {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (param instanceof BigDecimal) {
+                ps.setBigDecimal(1, (BigDecimal) param);
+            } else if (param instanceof Array) {
+                ps.setArray(1, (Array) param);
+            } else {
+                ps.setObject(1, param);
+            }
+            return assertThrows(ps::execute, SQLException.class);
+        }
+    }
+
+    private static void assertBindAccepted(Connection conn, BigDecimal value, String typeName) throws Exception {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT ?, typeof(?)")) {
+            ps.setBigDecimal(1, value);
+            ps.setBigDecimal(2, value);
+            try (ResultSet rs = ps.executeQuery()) {
+                assertTrue(rs.next());
+                assertEquals(rs.getBigDecimal(1), value);
+                assertEquals(rs.getString(2), typeName);
+                assertFalse(rs.next());
+            }
+        }
+    }
+
     public static void test_wide_decimal_bind_max_decimal_width_38() throws Exception {
         try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
             stmt.execute("SET max_decimal_width = 38");
-            BigDecimal value = new BigDecimal("-" + digits(47) + ".125");
-            // the parameter is bound as the exact value, never as NULL
-            try (PreparedStatement ps = conn.prepareStatement("SELECT ?, typeof(?)")) {
-                ps.setBigDecimal(1, value);
-                ps.setBigDecimal(2, value);
-                try (ResultSet rs = ps.executeQuery()) {
-                    assertTrue(rs.next());
-                    assertEquals(rs.getBigDecimal(1), value);
-                    assertEquals(rs.getString(2), "DECIMAL(50,3)");
-                    assertFalse(rs.next());
-                }
+            BigDecimal wide = new BigDecimal("-" + digits(47) + ".125");
+            BigDecimal narrow = new BigDecimal("-" + digits(35) + ".125");
+
+            // a parameter is refused like a literal of the same width, it is never bound as NULL
+            String msg = assertBindRejected(conn, "SELECT ?", wide);
+            assertTrue(msg.contains("Decimal parameter of 50 digits exceeds the maximum DECIMAL width of 38"));
+            assertTrue(msg.contains("max_decimal_width"));
+            try (Statement literal = conn.createStatement()) {
+                String literalMsg =
+                    assertThrows(() -> { literal.execute("SELECT " + wide.toPlainString()); }, SQLException.class);
+                assertTrue(literalMsg.contains("Decimal literal of 50 digits exceeds the maximum DECIMAL width of 38"));
             }
-            // a value that does not fit the column is rejected
+            try (PreparedStatement ps = conn.prepareStatement("SELECT ?")) {
+                ps.setObject(1, wide, Types.DECIMAL);
+                assertThrows(ps::executeQuery, SQLException.class);
+            }
+            assertBindAccepted(conn, narrow, "DECIMAL(38,3)");
+
+            // the scale that exceeds the precision counts as the width
+            assertBindRejected(conn, "SELECT ?", new BigDecimal(BigInteger.ONE, 39));
+            assertBindAccepted(conn, new BigDecimal(BigInteger.ONE, 38), "DECIMAL(38,38)");
+
+            // nested parameters
+            assertBindRejected(conn, "SELECT ?", conn.createArrayOf("DECIMAL(38,3)", new Object[] {narrow, wide}));
+
             stmt.execute("CREATE TABLE narrow (d DECIMAL(38,3))");
             try (PreparedStatement ps = conn.prepareStatement("INSERT INTO narrow VALUES (?)")) {
                 ps.setBigDecimal(1, new BigDecimal("1.5"));
                 ps.execute();
-                ps.setBigDecimal(1, value);
-                assertThrows(ps::execute, SQLException.class);
             }
+            assertBindRejected(conn, "INSERT INTO narrow VALUES (?)", wide);
             try (ResultSet rs = stmt.executeQuery("SELECT d FROM narrow")) {
                 assertTrue(rs.next());
                 assertEquals(rs.getBigDecimal(1), new BigDecimal("1.500"));
+                assertFalse(rs.next());
+            }
+        }
+    }
+
+    public static void test_wide_decimal_bind_max_decimal_width() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            BigDecimal value = new BigDecimal("-" + digits(47) + ".125");
+            // a setting below 38 is the same as 38
+            for (int maxWidth : new int[] {49, 38, 10}) {
+                stmt.execute("SET max_decimal_width = " + maxWidth);
+                String msg = assertBindRejected(conn, "SELECT ?", value);
+                assertTrue(msg.contains("Decimal parameter of 50 digits exceeds the maximum DECIMAL width of " +
+                                        Math.max(maxWidth, 38)));
+            }
+            for (String maxWidth : new String[] {"50", "1000000", "3000000000"}) {
+                stmt.execute("SET max_decimal_width = " + maxWidth);
+                assertBindAccepted(conn, value, "DECIMAL(50,3)");
+            }
+
+            // the setting is read when the parameter is bound, not when the statement is prepared
+            try (PreparedStatement ps = conn.prepareStatement("SELECT ?")) {
+                ps.setBigDecimal(1, value);
+                try (ResultSet rs = ps.executeQuery()) {
+                    assertTrue(rs.next());
+                    assertEquals(rs.getBigDecimal(1), value);
+                }
+                stmt.execute("SET max_decimal_width = 38");
+                assertThrows(ps::executeQuery, SQLException.class);
+            }
+
+            // a value that is appended is cast to the type of an existing column, it is not a bound parameter
+            stmt.execute("SET max_decimal_width = 50");
+            stmt.execute("CREATE TABLE wide (d DECIMAL(50,3))");
+            stmt.execute("SET max_decimal_width = 38");
+            try (DuckDBSingleValueAppender appender =
+                     conn.unwrap(DuckDBConnection.class)
+                         .createSingleValueAppender(DuckDBConnection.DEFAULT_SCHEMA, "wide")) {
+                appender.beginRow();
+                appender.appendBigDecimal(value);
+                appender.endRow();
+                appender.flush();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT d FROM wide")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getBigDecimal(1), value);
                 assertFalse(rs.next());
             }
         }

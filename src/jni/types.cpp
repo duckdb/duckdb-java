@@ -1,5 +1,6 @@
 #include "types.hpp"
 
+#include "duckdb/common/types/decimal.hpp"
 #include "refs.hpp"
 #include "util.hpp"
 
@@ -52,7 +53,8 @@ std::string type_to_jduckdb_type(duckdb::LogicalType logical_type) {
 	}
 }
 
-duckdb::Value create_value_from_bigdecimal(JNIEnv *env, jobject decimal) {
+duckdb::Value create_value_from_bigdecimal(JNIEnv *env, jobject decimal,
+                                           duckdb::optional_ptr<duckdb::ClientContext> context) {
 	jint precision = env->CallIntMethod(decimal, J_BigDecimal_precision);
 	check_java_exception_and_rethrow(env);
 	jint scale = env->CallIntMethod(decimal, J_BigDecimal_scale);
@@ -67,6 +69,18 @@ duckdb::Value create_value_from_bigdecimal(JNIEnv *env, jobject decimal) {
 	// DECIMAL scale is unsigned, so negative values are not supported
 	if (scale < 0) {
 		throw duckdb::InvalidInputException("Converting from a BigDecimal with negative scale is not supported");
+	}
+
+	// A parameter is bound like a literal: the engine refuses a DECIMAL literal that is wider than the
+	// max_decimal_width setting of the session, the setting bounds the time and memory that a single value
+	// can take. The check is done before the value is converted to a string.
+	if (context) {
+		auto limit = duckdb::DecimalWidthLimit::FromSetting(context);
+		if (static_cast<uint32_t>(precision) > limit.width) {
+			throw duckdb::InvalidInputException(
+			    "Decimal parameter of %d digits exceeds the maximum DECIMAL width of %u (%s)", precision, limit.width,
+			    limit.hint);
+		}
 	}
 
 	duckdb::Value val;
@@ -246,7 +260,7 @@ duckdb::Value to_duckdb_value(JNIEnv *env, jobject param, duckdb::ClientContext 
 		check_java_exception_and_rethrow(env);
 		return duckdb::Value::DOUBLE(val);
 	} else if (env->IsInstanceOf(param, J_BigDecimal)) {
-		return create_value_from_bigdecimal(env, param);
+		return create_value_from_bigdecimal(env, param, context);
 	} else if (env->IsInstanceOf(param, J_String)) {
 		auto param_string = jstring_to_string(env, (jstring)param);
 		return (duckdb::Value(param_string));
