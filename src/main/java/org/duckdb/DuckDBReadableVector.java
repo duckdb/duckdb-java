@@ -259,8 +259,8 @@ public final class DuckDBReadableVector {
         }
         case DUCKDB_TYPE_VARINT:
             try {
-                return DuckDBBignum.toBigDecimal(getBytes(row), typeInfo.decimalMeta.getScale());
-            } catch (IllegalArgumentException e) {
+                return new BigDecimal(DuckDBBignum.decode(getBytes(row)), typeInfo.decimalMeta.getScale());
+            } catch (java.sql.SQLException e) {
                 throw new FunctionException("Invalid DECIMAL value at row " + row + ": " + e.getMessage(), e);
             }
         default:

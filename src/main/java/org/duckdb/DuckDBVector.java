@@ -210,13 +210,13 @@ class DuckDBVector {
         if (isType(DuckDBColumnType.DECIMAL)) {
             switch (meta.type_size) {
             case DuckDBColumnTypeMetaData.VARIABLE_TYPE_SIZE:
-                // wider than 38 digits, the unscaled value arrives as a BIGNUM blob
-                try {
-                    return DuckDBBignum.toBigDecimal((byte[]) varlen_data[idx], meta.getScale());
-                } catch (IllegalArgumentException e) {
-                    throw createSQLException("Invalid DECIMAL value: " + e.getMessage(),
-                                             ErrorCode.VECTOR_DECIMAL_INVALID, e);
+                // wider than 38 digits, the unscaled value arrives as the two's-complement bytes of a BigInteger
+                byte[] unscaled = (byte[]) varlen_data[idx];
+                if (unscaled == null || unscaled.length == 0) {
+                    throw createSQLException("Invalid DECIMAL value: the unscaled value is empty",
+                                             ErrorCode.VECTOR_DECIMAL_INVALID);
                 }
+                return DuckDBBignum.toBigDecimal(unscaled, meta.getScale());
             case 16:
                 return new BigDecimal((int) getbuf(idx, 2).getShort()).scaleByPowerOfTen(meta.getScale() * -1);
             case 32:

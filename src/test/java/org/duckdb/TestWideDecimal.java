@@ -33,44 +33,121 @@ public class TestWideDecimal {
         return new BigDecimal(new BigInteger(digits(width)), scale);
     }
 
+    // integers around the sizes of the fixed-size integer types, and wider
+    private static final BigInteger[] BIGNUM_VALUES =
+        new BigInteger[] {BigInteger.ZERO,
+                          BigInteger.ONE,
+                          BigInteger.valueOf(127),
+                          BigInteger.valueOf(128),
+                          BigInteger.valueOf(255),
+                          BigInteger.valueOf(256),
+                          BigInteger.valueOf(32767),
+                          BigInteger.valueOf(32768),
+                          BigInteger.valueOf(65535),
+                          BigInteger.valueOf(65536),
+                          BigInteger.valueOf(Long.MAX_VALUE),
+                          BigInteger.ONE.shiftLeft(63),
+                          BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE),
+                          BigInteger.ONE.shiftLeft(64),
+                          BigInteger.ONE.shiftLeft(127),
+                          BigInteger.ONE.shiftLeft(128).subtract(BigInteger.ONE),
+                          BigInteger.ONE.shiftLeft(128),
+                          BigInteger.TEN.pow(38),
+                          BigInteger.TEN.pow(300),
+                          new BigInteger(digits(1000))};
+
     public static void test_wide_decimal_bignum_codec() throws Exception {
-        assertEquals(DuckDBBignum.fromBigInteger(BigInteger.ZERO), new byte[] {(byte) 0x80, 0x00, 0x01, 0x00});
-        assertEquals(DuckDBBignum.fromBigInteger(BigInteger.ONE), new byte[] {(byte) 0x80, 0x00, 0x01, 0x01});
-        assertEquals(DuckDBBignum.fromBigInteger(BigInteger.ONE.negate()),
-                     new byte[] {0x7f, (byte) 0xff, (byte) 0xfe, (byte) 0xfe});
-        assertEquals(DuckDBBignum.fromBigInteger(BigInteger.valueOf(256)),
-                     new byte[] {(byte) 0x80, 0x00, 0x02, 0x01, 0x00});
-        BigInteger[] values = new BigInteger[] {BigInteger.ZERO,
-                                                BigInteger.ONE,
-                                                BigInteger.valueOf(127),
-                                                BigInteger.valueOf(128),
-                                                BigInteger.valueOf(255),
-                                                BigInteger.valueOf(256),
-                                                BigInteger.valueOf(Long.MAX_VALUE),
-                                                BigInteger.ONE.shiftLeft(64),
-                                                BigInteger.ONE.shiftLeft(127),
-                                                BigInteger.ONE.shiftLeft(128).subtract(BigInteger.ONE),
-                                                BigInteger.TEN.pow(38),
-                                                BigInteger.TEN.pow(300),
-                                                new BigInteger(digits(1000))};
-        for (BigInteger value : values) {
-            assertEquals(DuckDBBignum.toBigInteger(DuckDBBignum.fromBigInteger(value)), value);
-            assertEquals(DuckDBBignum.toBigInteger(DuckDBBignum.fromBigInteger(value.negate())), value.negate());
+        for (BigInteger value : BIGNUM_VALUES) {
+            for (BigInteger signed : new BigInteger[] {value, value.negate()}) {
+                byte[] storage = DuckDBBignum.encode(signed);
+                assertEquals(DuckDBBignum.decode(storage), signed);
+                // the two's-complement bytes do not have to be minimal
+                byte[] minimal = signed.toByteArray();
+                byte[] extended = new byte[minimal.length + 3];
+                java.util.Arrays.fill(extended, 0, 3, (byte) (signed.signum() < 0 ? 0xff : 0x00));
+                System.arraycopy(minimal, 0, extended, 3, minimal.length);
+                assertEquals(duckdb_bignum_encode(extended), storage);
+                assertEquals(new BigInteger(duckdb_bignum_decode(storage)), signed);
+            }
         }
-        assertThrows(() -> {
-            DuckDBBignum.toBigInteger(new byte[] {(byte) 0x80, 0x00, 0x00});
-        }, IllegalArgumentException.class);
+
+        // invalid storage bytes and values
+        assertThrows(() -> { DuckDBBignum.decode(new byte[] {(byte) 0x80, 0x00, 0x00}); }, SQLException.class);
+        assertThrows(() -> { DuckDBBignum.decode(new byte[0]); }, SQLException.class);
+        assertThrows(() -> { DuckDBBignum.decode(null); }, SQLException.class);
+        assertThrows(() -> { duckdb_bignum_encode(new byte[0]); }, SQLException.class);
+        assertThrows(() -> { duckdb_bignum_encode(null); }, SQLException.class);
+    }
+
+    public static void test_wide_decimal_bignum_value() throws Exception {
+        // duckdb_get_bignum on a BIGNUM parameter of a table function: the values are created by the engine
+        java.lang.reflect.Field valueRefField = DuckDBValue.class.getDeclaredField("valueRef");
+        valueRefField.setAccessible(true);
+        java.util.List<BigInteger> values = new java.util.ArrayList<>();
+        for (BigInteger value : BIGNUM_VALUES) {
+            values.add(value);
+            values.add(value.negate());
+        }
+        values.add(null);
+        // there is no public way to create a BIGNUM logical type
+        java.lang.reflect.Constructor<DuckDBLogicalType> typeConstructor =
+            DuckDBLogicalType.class.getDeclaredConstructor(ByteBuffer.class);
+        typeConstructor.setAccessible(true);
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             DuckDBLogicalType bignumType =
+                 typeConstructor.newInstance(duckdb_create_logical_type(DUCKDB_TYPE_VARINT.typeId));
+             DuckDBLogicalType decimalType = DuckDBLogicalType.decimal(50, 2)) {
+            for (boolean bignum : new boolean[] {true, false}) {
+                AtomicReference<Object[]> seen = new AtomicReference<>();
+                String name = bignum ? "java_bignum_param" : "java_bignum_decimal_param";
+                DuckDBFunctions.tableFunction()
+                    .withName(name)
+                    .withParameter(bignum ? bignumType : decimalType)
+                    .withFunction(new DuckDBTableFunction<Object, AtomicBoolean, Object>() {
+                        @Override
+                        public Object bind(DuckDBTableFunctionBindInfo info) throws Exception {
+                            info.addResultColumn("col1", int.class);
+                            ByteBuffer valueRef = (ByteBuffer) valueRefField.get(info.getParameter(0));
+                            seen.set(new Object[] {duckdb_get_bignum(valueRef)});
+                            return null;
+                        }
+
+                        @Override
+                        public AtomicBoolean init(DuckDBTableFunctionInitInfo info) throws Exception {
+                            return new AtomicBoolean(false);
+                        }
+
+                        @Override
+                        public long apply(DuckDBTableFunctionCallInfo info, DuckDBDataChunkWriter output)
+                            throws Exception {
+                            return 0;
+                        }
+                    })
+                    .register(conn);
+                for (BigInteger value : values) {
+                    String literal = value == null ? "NULL" : "'" + value + "'";
+                    String typeName = bignum ? "BIGNUM" : "DECIMAL(50,2)";
+                    if (!bignum && value != null && value.abs().compareTo(BigInteger.TEN.pow(48)) >= 0) {
+                        // does not fit DECIMAL(50,2)
+                        continue;
+                    }
+                    try (ResultSet rs =
+                             stmt.executeQuery("FROM " + name + "(CAST(" + literal + " AS " + typeName + "))")) {
+                        assertFalse(rs.next());
+                    }
+                    // null is returned for a NULL value and for a value that is not a BIGNUM
+                    assertEquals(seen.get()[0], bignum ? value : null);
+                }
+            }
+        }
     }
 
     public static void test_wide_decimal_invalid_storage() throws Exception {
-        byte[] truncated = new byte[] {(byte) 0x80, 0x00, 0x00};
-
-        // JDBC getters report it as an SQLException
+        // JDBC getters report an unscaled value that cannot be read as an SQLException
         java.lang.reflect.Field varlenData = DuckDBVector.class.getDeclaredField("varlen_data");
         varlenData.setAccessible(true);
         DuckDBVector vector = new DuckDBVector("DECIMALBIGNUM;50;2", 4, new boolean[] {false, false, false, true});
-        varlenData.set(vector,
-                       new Object[] {truncated, null, DuckDBBignum.fromBigInteger(BigInteger.valueOf(-12345)), null});
+        varlenData.set(vector, new Object[] {new byte[0], null, BigInteger.valueOf(-12345).toByteArray(), null});
         for (int idx : new int[] {0, 1}) {
             final int row = idx;
             for (Thrower getter :
@@ -91,12 +168,13 @@ public class TestWideDecimal {
         assertEquals(vector.getObject(2), new BigDecimal("-123.45"));
         assertNull(vector.getBigDecimal(3));
 
-        // vectors of the user defined functions report it as a FunctionException
+        // vectors of the user defined functions report invalid storage bytes as a FunctionException
+        byte[] truncated = new byte[] {(byte) 0x80, 0x00, 0x00};
         ByteBuffer decimalType = duckdb_create_decimal_type(50, 2);
         ByteBuffer vec = duckdb_create_vector(decimalType);
         try {
             duckdb_vector_assign_string_element_len(vec, 0, truncated);
-            duckdb_vector_assign_string_element_len(vec, 1, DuckDBBignum.fromBigInteger(BigInteger.valueOf(-12345)));
+            duckdb_vector_assign_string_element_len(vec, 1, DuckDBBignum.encode(BigInteger.valueOf(-12345)));
             DuckDBReadableVector readable = new DuckDBReadableVector(vec, null, 2);
             String msg = assertThrows(() -> { readable.getBigDecimal(0); }, DuckDBFunctions.FunctionException.class);
             assertTrue(msg.contains("Invalid DECIMAL value at row 0"));

@@ -257,6 +257,12 @@ public class DuckDBBindings {
 
     static native BigInteger duckdb_get_bignum(ByteBuffer value);
 
+    // BIGNUM storage bytes to the big-endian two's-complement bytes of a BigInteger
+    static native byte[] duckdb_bignum_decode(byte[] storage) throws SQLException;
+
+    // the big-endian two's-complement bytes of a BigInteger to BIGNUM storage bytes
+    static native byte[] duckdb_bignum_encode(byte[] twosComplement) throws SQLException;
+
     static native BigDecimal duckdb_get_decimal(ByteBuffer value);
 
     static native float duckdb_get_float(ByteBuffer value);

@@ -468,7 +468,14 @@ public final class DuckDBWritableVector {
             break;
         }
         case DUCKDB_TYPE_VARINT: {
-            byte[] blob = DuckDBBignum.fromBigInteger(scaled.unscaledValue());
+            byte[] blob;
+            try {
+                blob = DuckDBBignum.encode(scaled.unscaledValue());
+            } catch (java.sql.SQLException e) {
+                FunctionException exception = decimalOutOfRange(value);
+                exception.initCause(e);
+                throw exception;
+            }
             checkOpen();
             vectorRefLock.lock();
             try {

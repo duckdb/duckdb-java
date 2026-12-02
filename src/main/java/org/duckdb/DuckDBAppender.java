@@ -1356,7 +1356,7 @@ public class DuckDBAppender implements AutoCloseable {
         }
         case DUCKDB_TYPE_VARINT: {
             // wider than 38 digits, the unscaled value is stored as a BIGNUM blob
-            byte[] blob = DuckDBBignum.fromBigInteger(value.unscaledValue());
+            byte[] blob = DuckDBBignum.encode(value.unscaledValue());
             putStringOrBlob(col, vectorIdx, blob);
             break;
         }

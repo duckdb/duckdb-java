@@ -732,6 +732,38 @@ static jobjectArray make_vec_byte_arrays(JNIEnv *env, Vector &vec, idx_t row_cou
 	return varlen_data;
 }
 
+/*
+ * The unscaled values of a DECIMAL that is wider than 38 digits are stored as BIGNUM blobs, they are passed
+ * to Java as the big-endian two's-complement bytes of a java.math.BigInteger.
+ */
+static jobjectArray make_vec_bignum_arrays(JNIEnv *env, Vector &vec, idx_t row_count) {
+	jobjectArray varlen_data = env->NewObjectArray(row_count, J_ByteArray, nullptr);
+	check_java_exception_and_rethrow(env);
+	const string_t *vec_data = FlatVector::GetData<string_t>(vec);
+
+	std::vector<uint8_t> unscaled;
+	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
+		if (FlatVector::IsNull(vec, row_idx)) {
+			continue;
+		}
+
+		const string_t d_str = vec_data[row_idx];
+		v2_error err;
+		if (!bignum_storage_to_java(d_str.GetData(), d_str.GetSize(), unscaled, err)) {
+			throw InvalidInputException(err.message());
+		}
+		auto size = static_cast<jsize>(unscaled.size());
+
+		auto j_arr = env->NewByteArray(size);
+		check_java_exception_and_rethrow(env);
+		env->SetByteArrayRegion(j_arr, 0, size, reinterpret_cast<const jbyte *>(unscaled.data()));
+
+		env->SetObjectArrayElement(varlen_data, row_idx, j_arr);
+		env->DeleteLocalRef(j_arr);
+	}
+	return varlen_data;
+}
+
 jobject ProcessVector(JNIEnv *env, Connection *conn_ref, Vector &vec, idx_t row_count) {
 	if (vec.GetVectorType() != VectorType::FLAT_VECTOR) {
 		vec.Flatten();
@@ -806,8 +838,8 @@ jobject ProcessVector(JNIEnv *env, Connection *conn_ref, Vector &vec, idx_t row_
 			constlen_data = make_vec_data_buf<hugeint_t>(env, vec, row_count);
 			break;
 		case PhysicalType::VARCHAR:
-			// wider than 38 digits, the BIGNUM blobs of the unscaled values are decoded on the Java side
-			varlen_data = make_vec_byte_arrays(env, vec, row_count);
+			// wider than 38 digits, the unscaled values are stored as BIGNUM blobs
+			varlen_data = make_vec_bignum_arrays(env, vec, row_count);
 			break;
 		default:
 			throw InternalException("Unimplemented physical type for decimal");

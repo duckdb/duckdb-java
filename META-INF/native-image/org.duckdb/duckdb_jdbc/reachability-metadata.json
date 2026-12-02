@@ -334,6 +334,12 @@
             "byte[]",
             "int"
           ]
+        },
+        {
+          "name": "toBigInteger",
+          "parameterTypes": [
+            "byte[]"
+          ]
         }
       ]
     },
