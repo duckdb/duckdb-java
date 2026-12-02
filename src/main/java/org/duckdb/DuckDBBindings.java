@@ -236,6 +236,12 @@ public class DuckDBBindings {
 
     static native BigInteger duckdb_get_bignum(ByteBuffer value);
 
+    // BIGNUM storage bytes to the big-endian two's-complement bytes of a BigInteger
+    static native byte[] duckdb_bignum_decode(byte[] storage) throws SQLException;
+
+    // the big-endian two's-complement bytes of a BigInteger to BIGNUM storage bytes
+    static native byte[] duckdb_bignum_encode(byte[] twosComplement) throws SQLException;
+
     static native BigDecimal duckdb_get_decimal(ByteBuffer value);
 
     static native float duckdb_get_float(ByteBuffer value);
@@ -436,6 +442,10 @@ public class DuckDBBindings {
 
     // the returned value is owned by the caller
     static native ByteBuffer duckdb_v2_value_variant_to_value(ByteBuffer value) throws SQLException;
+
+    // the value and the type are borrowed, the returned value is owned by the caller
+    static native ByteBuffer duckdb_v2_value_cast(ByteBuffer factory, ByteBuffer value, ByteBuffer type)
+        throws SQLException;
 
     // the returned type is owned by the caller
     static native ByteBuffer duckdb_v2_value_get_logical_type(ByteBuffer value) throws SQLException;
@@ -687,8 +697,8 @@ public class DuckDBBindings {
         DUCKDB_TYPE_TIMESTAMP_TZ(31, 8),
         // enum type, only useful as logical type
         DUCKDB_TYPE_ANY(34),
-        // duckdb_varint
-        DUCKDB_TYPE_VARINT(35),
+        // duckdb_bignum, also the storage of the decimals wider than 38 digits
+        DUCKDB_TYPE_VARINT(35, 16),
         // enum type, only useful as logical type
         DUCKDB_TYPE_SQLNULL(36),
         // enum type, only useful as logical type

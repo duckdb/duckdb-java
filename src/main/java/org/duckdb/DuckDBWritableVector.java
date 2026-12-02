@@ -431,11 +431,11 @@ public final class DuckDBWritableVector {
         }
         BigDecimal scaled;
         try {
-            scaled = value.setScale(typeInfo.decimalMeta.scale);
+            scaled = value.setScale(typeInfo.decimalMeta.getScale());
         } catch (ArithmeticException e) {
             throw decimalOutOfRange(value, e);
         }
-        if (scaled.precision() > typeInfo.decimalMeta.width) {
+        if (scaled.precision() > typeInfo.decimalMeta.getWidth()) {
             throw decimalOutOfRange(value);
         }
         switch (typeInfo.storageType) {
@@ -465,6 +465,25 @@ public final class DuckDBWritableVector {
             int offset = checkedByteOffset(row, typeInfo.widthBytes);
             data.putLong(offset, unscaled.longValue());
             data.putLong(offset + Long.BYTES, unscaled.shiftRight(Long.SIZE).longValue());
+            break;
+        }
+        case DUCKDB_TYPE_VARINT: {
+            byte[] blob;
+            try {
+                blob = DuckDBBignum.encode(scaled.unscaledValue());
+            } catch (java.sql.SQLException e) {
+                FunctionException exception = decimalOutOfRange(value);
+                exception.initCause(e);
+                throw exception;
+            }
+            checkOpen();
+            vectorRefLock.lock();
+            try {
+                checkOpen();
+                duckdb_vector_assign_string_element_len(vectorRef, row, blob);
+            } finally {
+                vectorRefLock.unlock();
+            }
             break;
         }
         default:
@@ -783,7 +802,7 @@ public final class DuckDBWritableVector {
     }
 
     private String decimalTypeName() {
-        return "DECIMAL(" + typeInfo.decimalMeta.width + "," + typeInfo.decimalMeta.scale + ")";
+        return "DECIMAL(" + typeInfo.decimalMeta.getWidth() + "," + typeInfo.decimalMeta.getScale() + ")";
     }
 
     private int checkedRowIndex(long row) {

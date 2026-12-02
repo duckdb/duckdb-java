@@ -710,6 +710,26 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1vari
 	return make_ptr_buf(env, out_value);
 }
 
+/*
+ * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_cast
+ * Signature: (Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;
+ */
+// The value and the type are borrowed for the call, the returned value is owned by the caller
+JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1cast(JNIEnv *env, jclass,
+                                                                                 jobject factory_buf, jobject value_buf,
+                                                                                 jobject type_buf) {
+	CHECK_BUF_RET(factory, factory_buf, duckdb_v2_factory_handle, "factory", nullptr);
+	CHECK_BUF_RET(value, value_buf, duckdb_v2_value_handle, "value", nullptr);
+	auto type = logical_type_buf_to_logical_type(env, type_buf);
+	if (env->ExceptionCheck()) {
+		return nullptr;
+	}
+	duckdb_v2_value_handle out_value = nullptr;
+	CALL_V2(duckdb_v2_value_cast(factory, value, type, &out_value, ERR_OUT), nullptr);
+	return make_ptr_buf(env, out_value);
+}
+
 // The returned type is owned by the caller
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1get_1logical_1type(JNIEnv *env, jclass,
                                                                                                jobject value_buf) {

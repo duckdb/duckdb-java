@@ -240,11 +240,14 @@ public final class DuckDBReadableVector {
         }
         switch (typeInfo.storageType) {
         case DUCKDB_TYPE_SMALLINT:
-            return BigDecimal.valueOf(data.getShort(checkedByteOffset(row, Short.BYTES)), typeInfo.decimalMeta.scale);
+            return BigDecimal.valueOf(data.getShort(checkedByteOffset(row, Short.BYTES)),
+                                      typeInfo.decimalMeta.getScale());
         case DUCKDB_TYPE_INTEGER:
-            return BigDecimal.valueOf(data.getInt(checkedByteOffset(row, Integer.BYTES)), typeInfo.decimalMeta.scale);
+            return BigDecimal.valueOf(data.getInt(checkedByteOffset(row, Integer.BYTES)),
+                                      typeInfo.decimalMeta.getScale());
         case DUCKDB_TYPE_BIGINT:
-            return BigDecimal.valueOf(data.getLong(checkedByteOffset(row, Long.BYTES)), typeInfo.decimalMeta.scale);
+            return BigDecimal.valueOf(data.getLong(checkedByteOffset(row, Long.BYTES)),
+                                      typeInfo.decimalMeta.getScale());
         case DUCKDB_TYPE_HUGEINT: {
             int offset = checkedByteOffset(row, typeInfo.widthBytes);
             long lower = data.getLong(offset);
@@ -252,8 +255,14 @@ public final class DuckDBReadableVector {
             return new BigDecimal(upper)
                 .multiply(ULONG_MULTIPLIER)
                 .add(new BigDecimal(Long.toUnsignedString(lower)))
-                .scaleByPowerOfTen(typeInfo.decimalMeta.scale * -1);
+                .scaleByPowerOfTen(typeInfo.decimalMeta.getScale() * -1);
         }
+        case DUCKDB_TYPE_VARINT:
+            try {
+                return new BigDecimal(DuckDBBignum.decode(getBytes(row)), typeInfo.decimalMeta.getScale());
+            } catch (java.sql.SQLException e) {
+                throw new FunctionException("Invalid DECIMAL value at row " + row + ": " + e.getMessage(), e);
+            }
         default:
             throw new FunctionException("Unsupported DECIMAL storage type: " + typeInfo.storageType);
         }
@@ -318,23 +327,26 @@ public final class DuckDBReadableVector {
         if (isNull(row)) {
             return null;
         }
+        byte[] bytes = getBytes(row);
+        if (bytes == null) {
+            return null;
+        }
+        return new String(bytes, UTF_8);
+    }
+
+    private byte[] getBytes(long row) {
         if (null != chunkNullable) {
             chunkNullable.checkOpen();
             chunkNullable.chunkRefLock.lock();
             chunkNullable.checkOpen();
         }
-        byte[] bytes = null;
         try {
-            bytes = duckdb_vector_get_string(data, row);
+            return duckdb_vector_get_string(data, row);
         } finally {
             if (null != chunkNullable) {
                 chunkNullable.chunkRefLock.unlock();
             }
         }
-        if (bytes == null) {
-            return null;
-        }
-        return new String(bytes, UTF_8);
     }
 
     private void requireType(DuckDBColumnType expected) {

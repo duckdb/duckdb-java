@@ -387,11 +387,11 @@ void scan_bind(duckdb_v2_function_bind_info_handle info, duckdb_v2_table_functio
 	}
 }
 
-void scan_init_global(duckdb_v2_table_function_init_global_info_handle info, duckdb_v2_context_handle context,
+void scan_init_global(duckdb_v2_data_source_init_global_info_handle info, duckdb_v2_context_handle context,
                       duckdb_v2_error_info_handle *err) {
 	v2_error call_err;
 	void *bind_ptr = nullptr;
-	if (duckdb_v2_table_function_init_global_get_bind_data(info, &bind_ptr, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
+	if (duckdb_v2_data_source_init_global_get_bind_data(info, &bind_ptr, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
 		set_callback_error(err, call_err.code(), call_err.raw_message());
 		return;
 	}
@@ -417,20 +417,20 @@ void scan_init_global(duckdb_v2_table_function_init_global_info_handle info, duc
 		set_callback_error(err, call_err.code(), call_err.raw_message());
 		return;
 	}
-	duckdb_v2_table_function_init_global_set_max_threads(info, 1, nullptr);
+	duckdb_v2_data_source_init_global_set_max_threads(info, 1, nullptr);
 	duckdb_v2_opaque opaque = {global.get(), [](void *data) { delete static_cast<ScanGlobalState *>(data); }, nullptr};
-	if (duckdb_v2_table_function_init_global_set_global_state(info, &opaque, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
+	if (duckdb_v2_data_source_init_global_set_global_state(info, &opaque, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
 		set_callback_error(err, call_err.code(), call_err.raw_message());
 		return;
 	}
 	global.release();
 }
 
-void scan_exec(duckdb_v2_table_function_exec_info_handle info, duckdb_v2_context_handle,
+void scan_exec(duckdb_v2_data_source_exec_info_handle info, duckdb_v2_context_handle,
                duckdb_v2_error_info_handle *err) {
 	v2_error call_err;
 	void *global_ptr = nullptr;
-	if (duckdb_v2_table_function_exec_get_global_state(info, &global_ptr, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
+	if (duckdb_v2_data_source_exec_get_global_state(info, &global_ptr, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
 		set_callback_error(err, call_err.code(), call_err.raw_message());
 		return;
 	}
@@ -469,7 +469,7 @@ void scan_exec(duckdb_v2_table_function_exec_info_handle info, duckdb_v2_context
 		}
 	}
 	duckdb_v2_data_chunk_handle output = nullptr;
-	if (duckdb_v2_table_function_exec_get_output_chunk(info, &output, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
+	if (duckdb_v2_data_source_exec_get_output_chunk(info, &output, call_err.out()) != DUCKDB_V2_ERROR_NONE) {
 		set_callback_error(err, call_err.code(), call_err.raw_message());
 		return;
 	}
@@ -523,6 +523,8 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1arrow_1registe
 	v2_error err;
 	duckdb_v2_factory_handle factory = nullptr;
 	v2_table_function function;
+	// the scan callbacks are set on a data source, the table function keeps a copy of it
+	v2_data_source data_source;
 	v2_logical_type bigint;
 	duckdb_v2_function_signature_handle signature = nullptr;
 	const char *name = ARROW_SCAN_FUNCTION;
@@ -536,9 +538,12 @@ JNIEXPORT void JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1arrow_1registe
 	                                               DUCKDB_V2_FUNCTION_PARAMETER_KIND_POSITIONAL_ONLY,
 	                                               err.out()) != DUCKDB_V2_ERROR_NONE ||
 	    duckdb_v2_table_function_set_bind_callback(function.get(), scan_bind, err.out()) != DUCKDB_V2_ERROR_NONE ||
-	    duckdb_v2_table_function_set_init_global_callback(function.get(), scan_init_global, err.out()) !=
+	    duckdb_v2_data_source_create(factory, data_source.out(), err.out()) != DUCKDB_V2_ERROR_NONE ||
+	    duckdb_v2_data_source_set_init_global_callback(data_source.get(), scan_init_global, err.out()) !=
 	        DUCKDB_V2_ERROR_NONE ||
-	    duckdb_v2_table_function_set_exec_callback(function.get(), scan_exec, err.out()) != DUCKDB_V2_ERROR_NONE ||
+	    duckdb_v2_data_source_set_exec_callback(data_source.get(), scan_exec, err.out()) != DUCKDB_V2_ERROR_NONE ||
+	    duckdb_v2_table_function_set_data_source(function.get(), data_source.get(), err.out()) !=
+	        DUCKDB_V2_ERROR_NONE ||
 	    duckdb_v2_connection_register_table_function(conn, function.get(), err.out()) != DUCKDB_V2_ERROR_NONE) {
 		throw_sql_exception(env, err);
 	}

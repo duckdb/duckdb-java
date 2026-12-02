@@ -60,6 +60,7 @@ final class DuckDBCore {
     private static final int TYPE_TIMESTAMP_TZ = 31;
     private static final int TYPE_UHUGEINT = 32;
     private static final int TYPE_ARRAY = 33;
+    private static final int TYPE_BIGNUM = 35;
     private static final int TYPE_TIME_NS = 39;
     private static final int TYPE_GEOMETRY = 40;
     private static final int TYPE_VARIANT = 41;
@@ -73,6 +74,10 @@ final class DuckDBCore {
     private static final int STATEMENT_MERGE_INTO = 30;
 
     private static final byte[] STREAM_RESULTS_OPTION = "jdbc_stream_results".getBytes(UTF_8);
+    private static final byte[] MAX_DECIMAL_WIDTH_OPTION = "max_decimal_width".getBytes(UTF_8);
+
+    // The widest DECIMAL that is stored as a fixed-size integer, wider decimals are stored as BIGNUM blobs
+    private static final int MAX_FIXED_SIZE_DECIMAL_WIDTH = 38;
 
     /** A prepared statement. */
     static final class StatementRef {
@@ -510,7 +515,7 @@ final class DuckDBCore {
         ByteBuffer[] values = new ByteBuffer[paramLen];
         try {
             for (int i = 0; i < paramLen; i++) {
-                values[i] = toValue(factory, params[i]);
+                values[i] = toValue(ref.conn, factory, params[i]);
             }
             return duckdb_v2_prepared_statement_execute(ref.prepared, values);
         } finally {
@@ -808,6 +813,10 @@ final class DuckDBCore {
             case TYPE_BIGINT:
                 physical = "DECIMAL64";
                 break;
+            case TYPE_BIGNUM:
+                // wider than 38 digits, the unscaled value is stored as a BIGNUM blob
+                physical = "DECIMALBIGNUM";
+                break;
             default:
                 physical = "DECIMAL128";
                 break;
@@ -1095,9 +1104,11 @@ final class DuckDBCore {
         return nulls;
     }
 
-    // The width of the DECIMAL of the detail "DECIMAL64;18;3"
+    // The width of the DECIMAL of the detail "DECIMAL64;18;3", 0 for the decimals that have no fixed size
     private static int decimalWidth(String detail) {
-        if (detail.startsWith("DECIMAL16")) {
+        if (detail.startsWith("DECIMALBIGNUM")) {
+            return 0;
+        } else if (detail.startsWith("DECIMAL16")) {
             return 2;
         } else if (detail.startsWith("DECIMAL32")) {
             return 4;
@@ -1151,6 +1162,9 @@ final class DuckDBCore {
                 return 8;
             case TYPE_HUGEINT:
                 return 16;
+            case TYPE_BIGNUM:
+                // wider than 38 digits, the values have no fixed size
+                return 0;
             default:
                 throw new SQLException("Unimplemented physical type for decimal");
             }
@@ -1171,11 +1185,13 @@ final class DuckDBCore {
             // the type of the column is known from the previous chunks, no need to read it
             int id = typeIds[detailIdx];
             int width = id == TYPE_DECIMAL ? decimalWidth(details[detailIdx]) : fixedWidth(id, null);
-            if (width > 0 || id == TYPE_VARCHAR || id == TYPE_BLOB) {
+            if (width > 0 || id == TYPE_VARCHAR || id == TYPE_BLOB || id == TYPE_DECIMAL) {
                 boolean[] nulls = nullMask(vec, rowCount);
                 DuckDBVector jvec = new DuckDBVector(details[detailIdx], rowCount, nulls);
                 if (width > 0) {
                     jvec.constlen_data = duckdb_vector_get_data(vec, (long) rowCount * width);
+                } else if (id == TYPE_DECIMAL) {
+                    jvec.varlen_data = readWideDecimals(vec, nulls, rowCount);
                 } else if (id == TYPE_VARCHAR) {
                     String[] strings = new String[rowCount];
                     readStringData(duckdb_vector_get_data(vec, (long) rowCount * 16), nulls, rowCount, strings, null);
@@ -1208,6 +1224,9 @@ final class DuckDBCore {
             }
 
             switch (typeId) {
+            case TYPE_DECIMAL:
+                jvec.varlen_data = readWideDecimals(vec, nulls, rowCount);
+                return jvec;
             case TYPE_STRUCT:
             case TYPE_UNION:
                 processStruct(factory, vec, type, jvec, rowCount);
@@ -1332,6 +1351,21 @@ final class DuckDBCore {
         }
     }
 
+    /**
+     * Reads the DECIMAL values that are wider than 38 digits. Their unscaled values are stored as BIGNUM blobs, they
+     * are passed to the vector as the big-endian two's-complement bytes of a BigInteger.
+     */
+    private static byte[][] readWideDecimals(ByteBuffer vec, boolean[] nulls, int rowCount) throws SQLException {
+        byte[][] unscaled = new byte[rowCount][];
+        readStringData(duckdb_vector_get_data(vec, (long) rowCount * 16), nulls, rowCount, null, unscaled);
+        for (int row = 0; row < rowCount; row++) {
+            if (unscaled[row] != null) {
+                unscaled[row] = duckdb_bignum_decode(unscaled[row]);
+            }
+        }
+        return unscaled;
+    }
+
     // Casts the vector to strings, the NULL values are null
     private static String[] castToStrings(ByteBuffer factory, ByteBuffer vec, int rowCount) throws SQLException {
         ByteBuffer varchar = duckdb_create_logical_type(CAPIType.DUCKDB_TYPE_VARCHAR.typeId);
@@ -1430,7 +1464,23 @@ final class DuckDBCore {
         }
     }
 
-    private static ByteBuffer decimalValue(ByteBuffer factory, BigDecimal decimal) throws SQLException {
+    // The maximum width of a DECIMAL in the session of the connection, a setting below 38 is the same as 38
+    private static long maxDecimalWidth(DuckDBConnection connection) throws SQLException {
+        ByteBuffer value = duckdb_v2_config_get_option_value(connection.config(), MAX_DECIMAL_WIDTH_OPTION);
+        try {
+            long setting = Long.parseLong(new String(duckdb_v2_value_to_string(value), UTF_8));
+            return Math.min(Math.max(setting, MAX_FIXED_SIZE_DECIMAL_WIDTH), 0xffffffffL);
+        } finally {
+            duckdb_v2_value_destroy(value);
+        }
+    }
+
+    /**
+     * With a connection the value is a bound parameter, its width is checked against the max_decimal_width setting of
+     * the session. Without a connection the width is not checked, such a value is cast to an existing type.
+     */
+    private static ByteBuffer decimalValue(DuckDBConnection connection, ByteBuffer factory, BigDecimal decimal)
+        throws SQLException {
         int precision = decimal.precision();
         int scale = decimal.scale();
         // Java BigDecimal type can have scale that exceeds the precision
@@ -1442,15 +1492,49 @@ final class DuckDBCore {
         if (scale < 0) {
             throw invalid("Converting from a BigDecimal with negative scale is not supported");
         }
-        if (precision > 38) {
-            return nullValue(factory);
+        if (precision <= MAX_FIXED_SIZE_DECIMAL_WIDTH) {
+            BigInteger unscaled = decimal.unscaledValue();
+            return duckdb_v2_value_create_decimal(factory, unscaled.longValue(), unscaled.shiftRight(64).longValue(),
+                                                  precision, scale);
         }
-        BigInteger unscaled = decimal.unscaledValue();
-        return duckdb_v2_value_create_decimal(factory, unscaled.longValue(), unscaled.shiftRight(64).longValue(),
-                                              precision, scale);
+        // A parameter is bound like a literal: the engine refuses a DECIMAL literal that is wider than the
+        // max_decimal_width setting of the session, the setting bounds the time and memory that a single value
+        // can take. The check is done before the value is converted to a string.
+        ByteBuffer type;
+        if (connection != null) {
+            long limit = maxDecimalWidth(connection);
+            if (precision > limit) {
+                throw invalid("Decimal parameter of " + precision + " digits exceeds the maximum DECIMAL width of " +
+                              limit + " (SET max_decimal_width to allow wider decimals)");
+            }
+            type = parseType(factory, "DECIMAL(" + precision + "," + scale + ")");
+        } else {
+            type = duckdb_create_decimal_type(precision, scale);
+        }
+        // the unscaled value does not have to fit in 128 bits, the value is cast from its text
+        ByteBuffer text = null;
+        try {
+            text = duckdb_v2_value_create_varchar(factory, decimal.toPlainString().getBytes(UTF_8));
+            return duckdb_v2_value_cast(factory, text, type);
+        } finally {
+            if (text != null) {
+                duckdb_v2_value_destroy(text);
+            }
+            duckdb_destroy_logical_type(type);
+        }
     }
 
+    /** Creates the value of a parameter that is not bound to a statement, the caller owns the value. */
     static ByteBuffer toValue(ByteBuffer factory, Object param) throws SQLException {
+        return toValue(null, factory, param);
+    }
+
+    /**
+     * Creates the value of a parameter, the caller owns the value. The connection is given for the parameters that
+     * are bound to a statement, see {@link #decimalValue}.
+     */
+    private static ByteBuffer toValue(DuckDBConnection connection, ByteBuffer factory, Object param)
+        throws SQLException {
         param = DuckDBTimestamp.valueOf(param);
         if (param == null) {
             return nullValue(factory);
@@ -1482,7 +1566,7 @@ final class DuckDBCore {
         } else if (param instanceof Double) {
             return duckdb_v2_value_create_double(factory, (Double) param);
         } else if (param instanceof BigDecimal) {
-            return decimalValue(factory, (BigDecimal) param);
+            return decimalValue(connection, factory, (BigDecimal) param);
         } else if (param instanceof String) {
             return duckdb_v2_value_create_varchar(factory, ((String) param).getBytes(UTF_8));
         } else if (param instanceof byte[]) {
@@ -1494,11 +1578,11 @@ final class DuckDBCore {
             long upper = uuid.getMostSignificantBits() ^ Long.MIN_VALUE;
             return duckdb_v2_value_create_uuid(factory, uuid.getLeastSignificantBits(), upper);
         } else if (param instanceof DuckDBMap) {
-            return mapValue(factory, (DuckDBMap<?, ?>) param);
+            return mapValue(connection, factory, (DuckDBMap<?, ?>) param);
         } else if (param instanceof Struct) {
-            return structValue(factory, (Struct) param);
+            return structValue(connection, factory, (Struct) param);
         } else if (param instanceof java.sql.Array) {
-            return arrayValue(factory, (java.sql.Array) param);
+            return arrayValue(connection, factory, (java.sql.Array) param);
         }
         throw invalid("Unsupported parameter type");
     }
@@ -1512,7 +1596,8 @@ final class DuckDBCore {
         }
     }
 
-    private static ByteBuffer mapValue(ByteBuffer factory, DuckDBMap<?, ?> map) throws SQLException {
+    private static ByteBuffer mapValue(DuckDBConnection connection, ByteBuffer factory, DuckDBMap<?, ?> map)
+        throws SQLException {
         ByteBuffer mapType = parseType(factory, map.getSQLTypeName());
         ByteBuffer keyType = null;
         ByteBuffer valueType = null;
@@ -1533,8 +1618,8 @@ final class DuckDBCore {
                 }
             }
             for (Map.Entry<?, ?> entry : map.entrySet()) {
-                keys.add(toValue(factory, entry.getKey()));
-                values.add(toValue(factory, entry.getValue()));
+                keys.add(toValue(connection, factory, entry.getKey()));
+                values.add(toValue(connection, factory, entry.getValue()));
             }
             return duckdb_v2_value_create_map(factory, keyType, valueType, keys.toArray(new ByteBuffer[0]),
                                               values.toArray(new ByteBuffer[0]));
@@ -1551,7 +1636,8 @@ final class DuckDBCore {
         }
     }
 
-    private static ByteBuffer structValue(ByteBuffer factory, Struct struct) throws SQLException {
+    private static ByteBuffer structValue(DuckDBConnection connection, ByteBuffer factory, Struct struct)
+        throws SQLException {
         ByteBuffer type = parseType(factory, struct.getSQLTypeName());
         List<ByteBuffer> children = new ArrayList<>();
         try {
@@ -1559,7 +1645,7 @@ final class DuckDBCore {
             byte[][] names = new byte[attributes.length][];
             for (int i = 0; i < attributes.length; i++) {
                 names[i] = duckdb_struct_type_child_name(type, i);
-                children.add(toValue(factory, attributes[i]));
+                children.add(toValue(connection, factory, attributes[i]));
             }
             return duckdb_v2_value_create_struct(factory, names, children.toArray(new ByteBuffer[0]));
         } finally {
@@ -1568,13 +1654,14 @@ final class DuckDBCore {
         }
     }
 
-    private static ByteBuffer arrayValue(ByteBuffer factory, java.sql.Array array) throws SQLException {
+    private static ByteBuffer arrayValue(DuckDBConnection connection, ByteBuffer factory, java.sql.Array array)
+        throws SQLException {
         ByteBuffer type = parseType(factory, array.getBaseTypeName());
         List<ByteBuffer> children = new ArrayList<>();
         try {
             Object[] elements = (Object[]) array.getArray();
             for (Object element : elements) {
-                children.add(toValue(factory, element));
+                children.add(toValue(connection, factory, element));
             }
             return duckdb_v2_value_create_list(factory, type, children.toArray(new ByteBuffer[0]));
         } finally {

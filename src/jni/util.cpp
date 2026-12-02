@@ -126,15 +126,8 @@ jbyteArray make_jbyteArray(JNIEnv *env, const char *data, idx_t len) {
 		return nullptr;
 	}
 
-	jbyte *bytes = env->GetByteArrayElements(jbytes, nullptr);
-	if (bytes == nullptr) {
-		env->ThrowNew(J_SQLException, "GetByteArrayElements error");
-		return nullptr;
-	}
-
-	std::memcpy(bytes, data, static_cast<size_t>(len));
-
-	env->ReleaseByteArrayElements(jbytes, bytes, 0);
+	// a single copy, the elements of the new array are not pinned or copied out first
+	env->SetByteArrayRegion(jbytes, 0, static_cast<jsize>(len), reinterpret_cast<const jbyte *>(data));
 
 	return jbytes;
 }
