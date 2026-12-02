@@ -141,6 +141,45 @@ public class TestWideDecimal {
         }
     }
 
+    public static void test_wide_decimal_fetch_many_rows() throws Exception {
+        // multiple vectors of wide decimals and blobs of different sizes, with NULLs and empty blobs
+        int rowCount = 5000;
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(
+                 "SELECT i, "
+                 + "CASE WHEN i % 7 = 0 THEN NULL ELSE CAST(CASE WHEN i % 2 = 0 THEN '-' ELSE '' END || "
+                 + "repeat('7', 1 + (i % 250)::INTEGER) || '.25' AS DECIMAL(300,2)) END AS d, "
+                 + "CASE WHEN i % 11 = 0 THEN NULL ELSE CAST(repeat('ab', (i % 150)::INTEGER) AS BLOB) END AS b "
+                 + "FROM range(" + rowCount + ") t(i) ORDER BY i")) {
+            for (int i = 0; i < rowCount; i++) {
+                assertTrue(rs.next());
+                assertEquals(rs.getInt(1), i);
+                if (i % 7 == 0) {
+                    assertNull(rs.getBigDecimal(2));
+                    assertTrue(rs.wasNull());
+                } else {
+                    StringBuilder sb = new StringBuilder(i % 2 == 0 ? "-" : "");
+                    for (int j = 0; j < 1 + (i % 250); j++) {
+                        sb.append('7');
+                    }
+                    assertEquals(rs.getBigDecimal(2), new BigDecimal(sb.append(".25").toString()));
+                }
+                Blob blob = rs.getBlob(3);
+                if (i % 11 == 0) {
+                    assertNull(blob);
+                    assertTrue(rs.wasNull());
+                } else {
+                    byte[] expected = new byte[2 * (i % 150)];
+                    for (int j = 0; j < expected.length; j++) {
+                        expected[j] = (byte) (j % 2 == 0 ? 'a' : 'b');
+                    }
+                    assertEquals(blob.getBytes(1, (int) blob.length()), expected);
+                }
+            }
+            assertFalse(rs.next());
+        }
+    }
+
     public static void test_wide_decimal_bind_untyped_parameter() throws Exception {
         try (Connection conn = DriverManager.getConnection(JDBC_URL);
              PreparedStatement ps = conn.prepareStatement("SELECT ?, typeof(?)")) {

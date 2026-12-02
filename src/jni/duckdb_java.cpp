@@ -709,6 +709,7 @@ static jobject make_vec_data_buf(JNIEnv *env, Vector &vec, idx_t row_count) {
 
 static jobjectArray make_vec_byte_arrays(JNIEnv *env, Vector &vec, idx_t row_count) {
 	jobjectArray varlen_data = env->NewObjectArray(row_count, J_ByteArray, nullptr);
+	check_java_exception_and_rethrow(env);
 	const string_t *vec_data = FlatVector::GetData<string_t>(vec);
 
 	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
@@ -717,11 +718,13 @@ static jobjectArray make_vec_byte_arrays(JNIEnv *env, Vector &vec, idx_t row_cou
 		}
 
 		const string_t d_str = vec_data[row_idx];
+		auto size = static_cast<jsize>(d_str.GetSize());
 
-		auto j_arr = env->NewByteArray(d_str.GetSize());
-		auto j_arr_el = env->GetByteArrayElements(j_arr, nullptr);
-		memcpy(j_arr_el, d_str.GetData(), d_str.GetSize());
-		env->ReleaseByteArrayElements(j_arr, j_arr_el, 0);
+		// the allocation can fail with an OutOfMemoryError
+		auto j_arr = env->NewByteArray(size);
+		check_java_exception_and_rethrow(env);
+		// a single copy, the elements of the new array are not pinned or copied out first
+		env->SetByteArrayRegion(j_arr, 0, size, reinterpret_cast<const jbyte *>(d_str.GetData()));
 
 		env->SetObjectArrayElement(varlen_data, row_idx, j_arr);
 		env->DeleteLocalRef(j_arr);
