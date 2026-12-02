@@ -1,5 +1,6 @@
 #include "types.hpp"
 
+#include "duckdb/common/types/decimal.hpp"
 #include "refs.hpp"
 #include "util.hpp"
 
@@ -33,6 +34,11 @@ std::string type_to_jduckdb_type(duckdb::LogicalType logical_type) {
 			std::string res = std::string("DECIMAL128;") + width_scale;
 			return res;
 		}
+		case duckdb::PhysicalType::VARCHAR: {
+			// wider than 38 digits, the unscaled value is stored as a BIGNUM blob
+			std::string res = std::string("DECIMALBIGNUM;") + width_scale;
+			return res;
+		}
 		default:
 			return std::string("no physical type found");
 		}
@@ -47,7 +53,8 @@ std::string type_to_jduckdb_type(duckdb::LogicalType logical_type) {
 	}
 }
 
-duckdb::Value create_value_from_bigdecimal(JNIEnv *env, jobject decimal) {
+duckdb::Value create_value_from_bigdecimal(JNIEnv *env, jobject decimal,
+                                           duckdb::optional_ptr<duckdb::ClientContext> context) {
 	jint precision = env->CallIntMethod(decimal, J_BigDecimal_precision);
 	check_java_exception_and_rethrow(env);
 	jint scale = env->CallIntMethod(decimal, J_BigDecimal_scale);
@@ -64,6 +71,18 @@ duckdb::Value create_value_from_bigdecimal(JNIEnv *env, jobject decimal) {
 		throw duckdb::InvalidInputException("Converting from a BigDecimal with negative scale is not supported");
 	}
 
+	// A parameter is bound like a literal: the engine refuses a DECIMAL literal that is wider than the
+	// max_decimal_width setting of the session, the setting bounds the time and memory that a single value
+	// can take. The check is done before the value is converted to a string.
+	if (context) {
+		auto limit = duckdb::DecimalWidthLimit::FromSetting(context);
+		if (static_cast<uint32_t>(precision) > limit.width) {
+			throw duckdb::InvalidInputException(
+			    "Decimal parameter of %d digits exceeds the maximum DECIMAL width of %u (%s)", precision, limit.width,
+			    limit.hint);
+		}
+	}
+
 	duckdb::Value val;
 
 	if (precision <= 18) { // normal sizes -> avoid string processing
@@ -72,13 +91,13 @@ duckdb::Value create_value_from_bigdecimal(JNIEnv *env, jobject decimal) {
 		jlong result = env->CallLongMethod(no_point_dec, J_BigDecimal_longValue);
 		check_java_exception_and_rethrow(env);
 		val = duckdb::Value::DECIMAL((int64_t)result, (uint8_t)precision, (uint8_t)scale);
-	} else if (precision <= 38) { // larger than int64 -> get string and cast
+	} else { // larger than int64 -> get string and cast, the widths above 38 digits are exact too
 		jobject str_val = env->CallObjectMethod(decimal, J_BigDecimal_toPlainString);
 		check_java_exception_and_rethrow(env);
-		auto *str_char = env->GetStringUTFChars((jstring)str_val, 0);
-		val = duckdb::Value(str_char);
-		val = val.DefaultCastAs(duckdb::LogicalType::DECIMAL(precision, scale));
-		env->ReleaseStringUTFChars((jstring)str_val, str_char);
+		auto str = jstring_to_string(env, (jstring)str_val);
+		val = duckdb::Value(str);
+		val = val.DefaultCastAs(
+		    duckdb::LogicalType::DECIMAL(static_cast<uint32_t>(precision), static_cast<uint32_t>(scale)));
 	}
 
 	return val;
@@ -241,7 +260,7 @@ duckdb::Value to_duckdb_value(JNIEnv *env, jobject param, duckdb::ClientContext 
 		check_java_exception_and_rethrow(env);
 		return duckdb::Value::DOUBLE(val);
 	} else if (env->IsInstanceOf(param, J_BigDecimal)) {
-		return create_value_from_bigdecimal(env, param);
+		return create_value_from_bigdecimal(env, param, context);
 	} else if (env->IsInstanceOf(param, J_String)) {
 		auto param_string = jstring_to_string(env, (jstring)param);
 		return (duckdb::Value(param_string));

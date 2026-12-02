@@ -337,6 +337,66 @@ void set_callback_error(duckdb_v2_error_info_handle *err, DUCKDB_V2_ERROR code, 
 	duckdb_v2_error_info_set_text(*err, message.data(), message.size());
 }
 
+/*
+ * Negates a big-endian two's-complement integer in place: all the bits are inverted and one is added.
+ */
+static void negate_twos_complement(std::vector<uint8_t> &bytes) {
+	bool carry = true;
+	for (idx_t i = bytes.size(); i-- > 0;) {
+		uint8_t inverted = static_cast<uint8_t>(~bytes[i]);
+		bytes[i] = carry ? static_cast<uint8_t>(inverted + 1) : inverted;
+		carry = carry && inverted == UINT8_MAX;
+	}
+}
+
+bool bignum_storage_to_java(const char *storage, idx_t storage_len, std::vector<uint8_t> &out, v2_error &err) {
+	auto in = reinterpret_cast<const uint8_t *>(storage);
+	idx_t magnitude_len = 0;
+	bool negative = false;
+	if (duckdb_v2_bignum_decode(in, storage_len, nullptr, 0, &magnitude_len, &negative, err.out()) !=
+	    DUCKDB_V2_ERROR_NONE) {
+		return false;
+	}
+	// the magnitude is unsigned, the leading zero byte keeps its sign bit clear
+	out.assign(magnitude_len + 1, 0);
+	if (duckdb_v2_bignum_decode(in, storage_len, out.data() + 1, magnitude_len, &magnitude_len, &negative, err.out()) !=
+	    DUCKDB_V2_ERROR_NONE) {
+		return false;
+	}
+	if (negative) {
+		negate_twos_complement(out);
+	}
+	return true;
+}
+
+bool bignum_storage_from_java(const uint8_t *bytes, idx_t bytes_len, std::vector<uint8_t> &out, v2_error &err) {
+	std::vector<uint8_t> magnitude;
+	bool negative = false;
+	if (bytes != nullptr && bytes_len > 0) {
+		magnitude.assign(bytes, bytes + bytes_len);
+		negative = (bytes[0] & 0x80) != 0;
+		if (negative) {
+			// the magnitude of a negative value always fits the same number of bytes
+			negate_twos_complement(magnitude);
+		}
+	}
+	// the magnitude must not have leading zero bytes, zero is a single zero byte
+	idx_t skip = 0;
+	while (skip + 1 < magnitude.size() && magnitude[skip] == 0) {
+		skip++;
+	}
+	const uint8_t *magnitude_ptr = magnitude.empty() ? nullptr : magnitude.data() + skip;
+	idx_t magnitude_len = magnitude.size() - skip;
+	idx_t storage_len = 0;
+	if (duckdb_v2_bignum_encode(magnitude_ptr, magnitude_len, negative, nullptr, 0, &storage_len, err.out()) !=
+	    DUCKDB_V2_ERROR_NONE) {
+		return false;
+	}
+	out.assign(storage_len, 0);
+	return duckdb_v2_bignum_encode(magnitude_ptr, magnitude_len, negative, out.data(), storage_len, &storage_len,
+	                               err.out()) == DUCKDB_V2_ERROR_NONE;
+}
+
 bool make_v2_bytes(duckdb_v2_arena_handle arena, const char *data, idx_t len, duckdb_v2_bytes &out) {
 	std::memset(&out, 0, sizeof(out));
 	if (len > UINT32_MAX) {

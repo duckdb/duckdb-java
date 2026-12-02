@@ -164,6 +164,8 @@ DUCKDB_JAVA {
     Java_org_duckdb_DuckDBBindings_duckdb_1get_1hugeint;
     Java_org_duckdb_DuckDBBindings_duckdb_1get_1uhugeint;
     Java_org_duckdb_DuckDBBindings_duckdb_1get_1bignum;
+    Java_org_duckdb_DuckDBBindings_duckdb_1bignum_1decode;
+    Java_org_duckdb_DuckDBBindings_duckdb_1bignum_1encode;
     Java_org_duckdb_DuckDBBindings_duckdb_1get_1decimal;
     Java_org_duckdb_DuckDBBindings_duckdb_1get_1float;
     Java_org_duckdb_DuckDBBindings_duckdb_1get_1double;

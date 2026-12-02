@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <vector>
 
 /**
  * Return codes, that are passed to Java, numerically the same as the ones of C API v1 (DuckDBSuccess / DuckDBError).
@@ -193,6 +194,21 @@ duckdb_v2_logical_type_handle copy_logical_type(duckdb_v2_logical_type_handle lo
  * Destroys the specified type, the placeholder INVALID type is not destroyed.
  */
 void destroy_logical_type(duckdb_v2_logical_type_handle logical_type);
+
+/**
+ * Decodes the storage bytes of a BIGNUM into the big-endian two's-complement bytes that a java.math.BigInteger
+ * is created from. The unscaled value of a DECIMAL that is wider than 38 digits is stored in the same form.
+ *
+ * The storage format belongs to the engine and is not known to the driver, it is only interpreted by
+ * duckdb_v2_bignum_decode. Returns false and fills the error on failure.
+ */
+bool bignum_storage_to_java(const char *storage, idx_t storage_len, std::vector<uint8_t> &out, v2_error &err);
+
+/**
+ * Encodes the big-endian two's-complement bytes of a java.math.BigInteger (see BigInteger#toByteArray) into
+ * the storage bytes of a BIGNUM with duckdb_v2_bignum_encode. Returns false and fills the error on failure.
+ */
+bool bignum_storage_from_java(const uint8_t *bytes, idx_t bytes_len, std::vector<uint8_t> &out, v2_error &err);
 
 /**
  * Reports an error from a function callback through its error slot. The engine raises it as an exception of

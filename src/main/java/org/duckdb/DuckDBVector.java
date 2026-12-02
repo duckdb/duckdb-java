@@ -2,6 +2,7 @@ package org.duckdb;
 
 import static java.time.temporal.ChronoUnit.*;
 import static org.duckdb.DuckDBTimestamp.*;
+import static org.duckdb.JdbcUtils.createSQLException;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -208,12 +209,20 @@ class DuckDBVector {
         }
         if (isType(DuckDBColumnType.DECIMAL)) {
             switch (meta.type_size) {
+            case DuckDBColumnTypeMetaData.VARIABLE_TYPE_SIZE:
+                // wider than 38 digits, the unscaled value arrives as the two's-complement bytes of a BigInteger
+                byte[] unscaled = (byte[]) varlen_data[idx];
+                if (unscaled == null || unscaled.length == 0) {
+                    throw createSQLException("Invalid DECIMAL value: the unscaled value is empty",
+                                             ErrorCode.VECTOR_DECIMAL_INVALID);
+                }
+                return DuckDBBignum.toBigDecimal(unscaled, meta.getScale());
             case 16:
-                return new BigDecimal((int) getbuf(idx, 2).getShort()).scaleByPowerOfTen(meta.scale * -1);
+                return new BigDecimal((int) getbuf(idx, 2).getShort()).scaleByPowerOfTen(meta.getScale() * -1);
             case 32:
-                return new BigDecimal(getbuf(idx, 4).getInt()).scaleByPowerOfTen(meta.scale * -1);
+                return new BigDecimal(getbuf(idx, 4).getInt()).scaleByPowerOfTen(meta.getScale() * -1);
             case 64:
-                return new BigDecimal(getbuf(idx, 8).getLong()).scaleByPowerOfTen(meta.scale * -1);
+                return new BigDecimal(getbuf(idx, 8).getLong()).scaleByPowerOfTen(meta.getScale() * -1);
             case 128:
                 ByteBuffer buf = getbuf(idx, 16);
                 long lower = buf.getLong();
@@ -221,7 +230,7 @@ class DuckDBVector {
                 return new BigDecimal(upper)
                     .multiply(ULONG_MULTIPLIER)
                     .add(new BigDecimal(Long.toUnsignedString(lower)))
-                    .scaleByPowerOfTen(meta.scale * -1);
+                    .scaleByPowerOfTen(meta.getScale() * -1);
             }
         }
         Object o = getObject(idx);
