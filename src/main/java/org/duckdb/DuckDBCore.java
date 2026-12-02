@@ -411,45 +411,6 @@ final class DuckDBCore {
         }
     }
 
-    /** Runs the query and returns the first value of its result, that is owned by the caller. */
-    static ByteBuffer queryValue(DuckDBConnection connection, String sql) throws SQLException {
-        connection.queryGate.acquireUninterruptibly();
-        try {
-            ByteBuffer conn = conn(connection.connRef);
-            ByteBuffer statement = parseSingleStatement(conn, sql);
-            ByteBuffer result;
-            try {
-                result = duckdb_v2_statement_execute(conn, statement, null);
-            } finally {
-                duckdb_v2_sql_statement_destroy(statement);
-            }
-            try {
-                ByteBuffer chunk = duckdb_v2_result_fetch_chunk(result);
-                if (chunk == null) {
-                    throw invalid("Unable to evaluate the query: " + sql);
-                }
-                try {
-                    if (duckdb_data_chunk_get_size(chunk) == 0) {
-                        throw invalid("Unable to evaluate the query: " + sql);
-                    }
-                    ByteBuffer value = duckdb_v2_vector_get_value(duckdb_data_chunk_get_vector(chunk, 0), 0);
-                    // the rest of the result is read to complete the query
-                    ByteBuffer rest;
-                    while ((rest = duckdb_v2_result_fetch_chunk(result)) != null) {
-                        duckdb_destroy_data_chunk(rest);
-                    }
-                    return value;
-                } finally {
-                    duckdb_destroy_data_chunk(chunk);
-                }
-            } finally {
-                duckdb_v2_result_destroy(result);
-            }
-        } finally {
-            connection.queryGate.release();
-        }
-    }
-
     /** Runs the statement and discards its result. */
     static void executeSql(DuckDBConnection connection, String sql) throws SQLException {
         connection.queryGate.acquireUninterruptibly();
