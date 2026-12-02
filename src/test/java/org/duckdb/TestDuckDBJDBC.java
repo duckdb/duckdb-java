@@ -2597,6 +2597,31 @@ public class TestDuckDBJDBC {
         }
     }
 
+    // The entries of a list option are passed as they are: with the backslashes (the separators of a Windows path)
+    // and the quotes
+    public static void test_allowed_directories_special_characters() throws Exception {
+        try (TempDirectory dir = new TempDirectory()) {
+            Path forbiddenFile = writeCsv(dir.path().resolve("forbidden"));
+            for (String name : new String[] {"plain", "it's", "back\\slash", "quote's\\back\\slash"}) {
+                // the backslash is a part of the name of the directory, or the separator of two directories
+                Path allowedFile = writeCsv(dir.path().resolve(name));
+                Properties config = new Properties();
+                config.put("enable_external_access", false);
+                config.put("allowed_directories", asList(allowedFile.getParent().toString(), "other"));
+                try (Connection conn = DriverManager.getConnection(JDBC_URL, config)) {
+                    assertSandboxed(conn, allowedFile, forbiddenFile);
+                }
+
+                Properties configPaths = new Properties();
+                configPaths.put("enable_external_access", false);
+                configPaths.put("allowed_paths", singletonList(allowedFile.toString()));
+                try (Connection conn = DriverManager.getConnection(JDBC_URL, configPaths)) {
+                    assertSandboxed(conn, allowedFile, forbiddenFile);
+                }
+            }
+        }
+    }
+
     public static void test_allowed_directories_external_access_disabled_cached_instance() throws Exception {
         try (TempDirectory dir = new TempDirectory()) {
             Path allowedFile = writeCsv(dir.path().resolve("allowed"));

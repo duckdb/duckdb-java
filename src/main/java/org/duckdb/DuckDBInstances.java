@@ -151,8 +151,10 @@ final class DuckDBInstances {
         return isOneOf(name, RUNTIME_OPTIONS);
     }
 
+    // An entry of a list in its text form, that is cast to the type of the option: the backslash is the escape
+    // character of the quoted entries, so the backslashes (e.g. of a Windows path) and the quotes are escaped with it
     private static String quoteListEntry(String entry) {
-        return "'" + entry.replace("'", "''") + "'";
+        return "'" + entry.replace("\\", "\\\\").replace("'", "\\'") + "'";
     }
 
     // The text of a Java configuration value in the form that is accepted by SET, null for nulls
