@@ -28,6 +28,14 @@ final class DuckDBInstances {
                                                      "enable_logging",      "logging_level",     "logging_mode",
                                                      "logging_storage",     "enabled_log_types", "disabled_log_types"};
 
+    // The options that are refused by DuckDB once external access is disabled
+    private static final String[] ALLOWED_PATHS_OPTIONS = {"allowed_directories", "allowed_paths"};
+
+    // The options that restrict the changes of the other options. The order in which the properties are applied is
+    // not defined, so these options are applied after the options that are written when the instance is created.
+    private static final String ENABLE_EXTERNAL_ACCESS_OPTION = "enable_external_access";
+    private static final String LOCK_CONFIGURATION_OPTION = "lock_configuration";
+
     private static final String MEMORY_PREFIX = ":memory:";
 
     // The addresses of the instances that are not shared are even, of the shared ones are odd
@@ -105,14 +113,18 @@ final class DuckDBInstances {
         return defaultEnvironment;
     }
 
-    private static boolean isRuntimeOption(String name) {
+    private static boolean isOneOf(String name, String[] options) {
         String lower = name.toLowerCase(Locale.ROOT);
-        for (String option : RUNTIME_OPTIONS) {
+        for (String option : options) {
             if (option.equals(lower)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean isRuntimeOption(String name) {
+        return isOneOf(name, RUNTIME_OPTIONS);
     }
 
     private static String quoteListEntry(String entry) {
@@ -194,17 +206,85 @@ final class DuckDBInstances {
         }
     }
 
-    // The settings that cannot be given at startup are written when the instance is created
-    private static void initInstance(ByteBuffer instance, List<String[]> runtimeOptions) throws SQLException {
+    // The value of a BOOLEAN option, converted from its text by the engine
+    private static boolean optionIsTrue(ByteBuffer instance, String[] option) throws SQLException {
+        ByteBuffer conn = duckdb_v2_connection_create(instance);
+        ByteBuffer type = null;
+        ByteBuffer text = null;
+        ByteBuffer value = null;
+        try {
+            ByteBuffer factory = duckdb_v2_connection_get_factory(conn);
+            type = duckdb_create_logical_type(CAPIType.DUCKDB_TYPE_BOOLEAN.typeId);
+            text = duckdb_v2_value_create_varchar(factory, option[1].getBytes(UTF_8));
+            value = duckdb_v2_value_cast(factory, text, type);
+            return duckdb_get_bool(value);
+        } catch (SQLException e) {
+            throw failedToSetOption(option, e);
+        } finally {
+            if (value != null) {
+                duckdb_v2_value_destroy(value);
+            }
+            if (text != null) {
+                duckdb_v2_value_destroy(text);
+            }
+            if (type != null) {
+                duckdb_destroy_logical_type(type);
+            }
+            duckdb_v2_connection_destroy(conn);
+        }
+    }
+
+    private static SQLException failedToSetOption(String[] option, SQLException e) {
+        return new SQLException("Failed to set configuration option \"" + option[0] +
+                                "\", error: " + rawMessage(e.getMessage()));
+    }
+
+    private static void setGlobalOption(ByteBuffer config, String[] option) throws SQLException {
+        try {
+            duckdb_v2_config_set_option_text(config, option[0].getBytes(UTF_8), option[1].getBytes(UTF_8),
+                                             SCOPE_GLOBAL);
+        } catch (SQLException e) {
+            throw failedToSetOption(option, e);
+        }
+    }
+
+    /**
+     * The settings that cannot be given at startup are written when the instance is created, and the options that
+     * restrict the changes of the settings are applied after them.
+     */
+    private static void initInstance(ByteBuffer instance, List<String[]> runtimeOptions,
+                                     List<String[]> restrictingOptions) throws SQLException {
         registerStreamResultsOption(instance);
         ByteBuffer config = duckdb_v2_instance_get_config(instance);
         for (String[] option : runtimeOptions) {
-            try {
-                duckdb_v2_config_set_option_text(config, option[0].getBytes(UTF_8), option[1].getBytes(UTF_8),
-                                                 SCOPE_GLOBAL);
-            } catch (SQLException e) {
-                throw new SQLException("Failed to set configuration option \"" + option[0] +
-                                       "\", error: " + rawMessage(e.getMessage()));
+            setGlobalOption(config, option);
+        }
+        for (String[] option : restrictingOptions) {
+            // external access is enabled in a new instance and cannot be enabled again when the instance is running
+            if (ENABLE_EXTERNAL_ACCESS_OPTION.equalsIgnoreCase(option[0]) && optionIsTrue(instance, option)) {
+                continue;
+            }
+            setGlobalOption(config, option);
+        }
+    }
+
+    /**
+     * The restricting options that are applied after the startup are not startup options, so they are not compared
+     * when an existing instance is shared: an instance that is less restricted than requested is refused here.
+     */
+    private static void checkSharedInstance(ByteBuffer instance, List<String[]> restrictingOptions)
+        throws SQLException {
+        ByteBuffer config = duckdb_v2_instance_get_config(instance);
+        for (String[] option : restrictingOptions) {
+            boolean requested = optionIsTrue(instance, option);
+            boolean restricts = ENABLE_EXTERNAL_ACCESS_OPTION.equalsIgnoreCase(option[0]) ? !requested : requested;
+            if (!restricts) {
+                continue;
+            }
+            boolean existing = duckdb_v2_config_get_bool_option(config, option[0].getBytes(UTF_8)) == 1;
+            if (existing != requested) {
+                throw new SQLException("Can't open a connection to same database file with a different "
+                                       + "configuration than existing connections");
             }
         }
     }
@@ -215,6 +295,10 @@ final class DuckDBInstances {
         List<String> names = new ArrayList<>();
         List<String> values = new ArrayList<>();
         List<String[]> runtimeOptions = new ArrayList<>();
+        List<String[]> restrictingOptions = new ArrayList<>();
+        String[] externalAccess = null;
+        String[] lockConfiguration = null;
+        boolean allowedPaths = false;
         names.add("duckdb_api");
         values.add("java");
         if (readOnly) {
@@ -229,20 +313,54 @@ final class DuckDBInstances {
             }
             if (JDBC_STREAM_RESULTS_OPTION.equals(key) || isRuntimeOption(key)) {
                 runtimeOptions.add(new String[] {key, value});
+                allowedPaths |= isOneOf(key, ALLOWED_PATHS_OPTIONS);
+            } else if (ENABLE_EXTERNAL_ACCESS_OPTION.equalsIgnoreCase(key)) {
+                externalAccess = new String[] {key, value};
+            } else if (LOCK_CONFIGURATION_OPTION.equalsIgnoreCase(key)) {
+                lockConfiguration = new String[] {key, value};
             } else {
                 names.add(key);
                 values.add(value);
+            }
+        }
+        // DuckDB refuses to change 'allowed_directories' and 'allowed_paths' when the external access is disabled,
+        // and to change any option when the configuration is locked. At startup these options are commonly used
+        // together, so the restricting options are applied after the options that they would refuse.
+        if (externalAccess != null) {
+            if (allowedPaths) {
+                restrictingOptions.add(externalAccess);
+            } else {
+                names.add(externalAccess[0]);
+                values.add(externalAccess[1]);
+            }
+        }
+        if (lockConfiguration != null) {
+            if (!runtimeOptions.isEmpty()) {
+                restrictingOptions.add(lockConfiguration);
+            } else {
+                names.add(lockConfiguration[0]);
+                values.add(lockConfiguration[1]);
             }
         }
 
         boolean shouldCache = cacheInstance && !database.equals(MEMORY_PREFIX) && !database.isEmpty();
         InstanceRef ref;
         if (shouldCache) {
-            ByteBuffer instance;
+            ByteBuffer instance = null;
+            boolean[] created = new boolean[1];
             try {
                 instance = duckdb_v2_instance_open_shared(defaultEnvironment(), database.getBytes(UTF_8), utf8(names),
-                                                          utf8(values), inst -> initInstance(inst, runtimeOptions));
+                                                          utf8(values), inst -> {
+                                                              created[0] = true;
+                                                              initInstance(inst, runtimeOptions, restrictingOptions);
+                                                          });
+                if (!created[0]) {
+                    checkSharedInstance(instance, restrictingOptions);
+                }
             } catch (SQLException e) {
+                if (instance != null) {
+                    duckdb_v2_instance_destroy(instance);
+                }
                 throw new SQLException("Connection Error: " + rawMessage(e.getMessage()), e.getSQLState(),
                                        e.getErrorCode(), e);
             }
@@ -260,7 +378,7 @@ final class DuckDBInstances {
                     duckdb_v2_instance_attach(instance, null,
                                               (database.isEmpty() ? MEMORY_PREFIX : database).getBytes(UTF_8), true);
                 }
-                initInstance(instance, runtimeOptions);
+                initInstance(instance, runtimeOptions, restrictingOptions);
             } catch (SQLException | RuntimeException e) {
                 if (instance != null) {
                     duckdb_v2_instance_destroy(instance);

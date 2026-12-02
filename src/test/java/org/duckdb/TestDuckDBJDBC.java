@@ -2384,6 +2384,155 @@ public class TestDuckDBJDBC {
         }
     }
 
+    private static Path writeCsv(Path dir) throws Exception {
+        Files.createDirectories(dir);
+        Path file = dir.resolve("data.csv");
+        Files.write(file, "a\n42\n".getBytes(UTF_8));
+        return file;
+    }
+
+    private static String csvQuery(Path file) {
+        return "SELECT a FROM read_csv('" + file.toString().replace("'", "''") + "')";
+    }
+
+    // The connection can read the allowed file and nothing else
+    private static void assertSandboxed(Connection conn, Path allowedFile, Path forbiddenFile) throws Exception {
+        try (Statement stmt = conn.createStatement()) {
+            try (ResultSet rs = stmt.executeQuery("SELECT current_setting('enable_external_access')")) {
+                assertTrue(rs.next());
+                assertFalse(rs.getBoolean(1));
+            }
+            try (ResultSet rs = stmt.executeQuery(csvQuery(allowedFile))) {
+                assertTrue(rs.next());
+                assertEquals(rs.getInt(1), 42);
+                assertFalse(rs.next());
+            }
+        }
+        // a statement is closed when its query fails
+        try (Statement stmt = conn.createStatement()) {
+            String message = assertThrows(() -> stmt.executeQuery(csvQuery(forbiddenFile)), SQLException.class);
+            assertTrue(message.contains("Permission Error"), message);
+        }
+        try (Statement stmt = conn.createStatement()) {
+            String message = assertThrows(() -> stmt.execute("SET enable_external_access = true"), SQLException.class);
+            // the configuration can be locked as well
+            assertTrue(message.contains("Cannot enable external access") || message.contains("locked"), message);
+        }
+    }
+
+    public static void test_allowed_directories_external_access_disabled() throws Exception {
+        try (TempDirectory dir = new TempDirectory()) {
+            Path allowedFile = writeCsv(dir.path().resolve("allowed"));
+            Path forbiddenFile = writeCsv(dir.path().resolve("forbidden"));
+
+            // the usual sandboxing setup, in any order of the properties
+            Properties config = new Properties();
+            config.put("enable_external_access", false);
+            config.put("allowed_directories", singletonList(allowedFile.getParent().toString()));
+            try (Connection conn = DriverManager.getConnection(JDBC_URL, config)) {
+                assertSandboxed(conn, allowedFile, forbiddenFile);
+            }
+
+            Properties configPaths = new Properties();
+            configPaths.put("allowed_paths", singletonList(allowedFile.toString()));
+            configPaths.put("enable_external_access", "false");
+            try (Connection conn = DriverManager.getConnection(JDBC_URL, configPaths)) {
+                assertSandboxed(conn, allowedFile, forbiddenFile);
+            }
+
+            // the external access that stays enabled is not changed
+            Properties configEnabled = new Properties();
+            configEnabled.put("enable_external_access", true);
+            configEnabled.put("allowed_directories", singletonList(allowedFile.getParent().toString()));
+            try (Connection conn = DriverManager.getConnection(JDBC_URL, configEnabled);
+                 Statement stmt = conn.createStatement()) {
+                try (ResultSet rs = stmt.executeQuery("SELECT current_setting('enable_external_access')")) {
+                    assertTrue(rs.next());
+                    assertTrue(rs.getBoolean(1));
+                }
+                try (ResultSet rs = stmt.executeQuery(csvQuery(forbiddenFile))) {
+                    assertTrue(rs.next());
+                }
+            }
+
+            // an invalid value is reported
+            Properties configInvalid = new Properties();
+            configInvalid.put("enable_external_access", "not_a_boolean");
+            configInvalid.put("allowed_directories", singletonList(allowedFile.getParent().toString()));
+            String message =
+                assertThrows(() -> DriverManager.getConnection(JDBC_URL, configInvalid), SQLException.class);
+            assertTrue(message.contains("enable_external_access"), message);
+        }
+    }
+
+    public static void test_allowed_directories_external_access_disabled_cached_instance() throws Exception {
+        try (TempDirectory dir = new TempDirectory()) {
+            Path allowedFile = writeCsv(dir.path().resolve("allowed"));
+            Path forbiddenFile = writeCsv(dir.path().resolve("forbidden"));
+            String url = JDBC_URL + dir.path().resolve("sandboxed.db");
+
+            Properties config = new Properties();
+            config.put("enable_external_access", false);
+            config.put("allowed_directories", singletonList(allowedFile.getParent().toString()));
+            try (DuckDBConnection conn1 = DriverManager.getConnection(url, config).unwrap(DuckDBConnection.class);
+                 Statement stmt = conn1.createStatement()) {
+                assertSandboxed(conn1, allowedFile, forbiddenFile);
+                // the database itself stays accessible
+                stmt.execute("CREATE TABLE tab1 (col1 INTEGER)");
+                stmt.execute("INSERT INTO tab1 VALUES (42)");
+                stmt.execute("CHECKPOINT");
+                // the instance is shared by the connections with the same properties
+                try (DuckDBConnection conn2 = DriverManager.getConnection(url, config).unwrap(DuckDBConnection.class)) {
+                    assertEquals(conn1.dbAddress, conn2.dbAddress);
+                    assertSandboxed(conn2, allowedFile, forbiddenFile);
+                }
+            }
+
+            // an instance with the external access enabled is not shared with a connection that disables it
+            String urlOpen = JDBC_URL + dir.path().resolve("open.db");
+            try (Connection conn1 = DriverManager.getConnection(urlOpen)) {
+                String message = assertThrows(() -> DriverManager.getConnection(urlOpen, config), SQLException.class);
+                assertTrue(message.contains("different configuration"), message);
+                assertTrue(conn1.isValid(0));
+            }
+            try (Connection conn = DriverManager.getConnection(urlOpen, config)) {
+                assertSandboxed(conn, allowedFile, forbiddenFile);
+            }
+        }
+    }
+
+    public static void test_lock_configuration_with_runtime_options() throws Exception {
+        try (TempDirectory dir = new TempDirectory()) {
+            Path allowedFile = writeCsv(dir.path().resolve("allowed"));
+            Path forbiddenFile = writeCsv(dir.path().resolve("forbidden"));
+
+            Properties config = new Properties();
+            config.put("lock_configuration", true);
+            config.put("enable_external_access", false);
+            config.put("allowed_directories", singletonList(allowedFile.getParent().toString()));
+            config.put(JDBC_STREAM_RESULTS, true);
+            config.put("threads", 1);
+            for (String url : new String[] {JDBC_URL, JDBC_URL + dir.path().resolve("locked.db")}) {
+                try (Connection conn = DriverManager.getConnection(url, config);
+                     Statement stmt = conn.createStatement()) {
+                    try (ResultSet rs = stmt.executeQuery("SELECT current_setting('enable_external_access'), "
+                                                          + "current_setting('lock_configuration'), "
+                                                          + "current_setting('jdbc_stream_results'), "
+                                                          + "current_setting('threads')")) {
+                        assertTrue(rs.next());
+                        assertFalse(rs.getBoolean(1));
+                        assertTrue(rs.getBoolean(2));
+                        assertTrue(rs.getBoolean(3));
+                        assertEquals(rs.getInt(4), 1);
+                    }
+                    assertSandboxed(conn, allowedFile, forbiddenFile);
+                    String message = assertThrows(() -> stmt.execute("SET threads = 2"), SQLException.class);
+                    assertTrue(message.contains("locked"), message);
+                }
+            }
+        }
+    }
+
     public static void test_client_config_retained_on_dup() throws Exception {
         try (Connection conn = DriverManager.getConnection(JDBC_URL)) {
             try (Statement stmt1 = conn.createStatement()) {
