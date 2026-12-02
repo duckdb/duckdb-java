@@ -52,8 +52,17 @@ public class DuckDBColumnTypeMetaData {
         String[] split_details = columnTypeDetail.split(";");
         String storage = split_details[0].replace("DECIMAL", "");
         short type_size = "BIGNUM".equals(storage) ? VARIABLE_TYPE_SIZE : Short.parseShort(storage);
-        return new DuckDBColumnTypeMetaData(type_size, Integer.parseInt(split_details[1]),
-                                            Integer.parseInt(split_details[2]));
+        return new DuckDBColumnTypeMetaData(type_size, parseDecimalParam(split_details[1]),
+                                            parseDecimalParam(split_details[2]));
+    }
+
+    /**
+     * The width and the scale of a DECIMAL are 32-bit unsigned, the values that do not fit an {@code int} are
+     * clamped to {@link Integer#MAX_VALUE}, the same way as in the bindings of the DuckDB C API.
+     */
+    private static int parseDecimalParam(String param) {
+        long value = Long.parseLong(param);
+        return value > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) value;
     }
 
     private static short clampToShort(int value) {
