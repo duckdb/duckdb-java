@@ -707,6 +707,69 @@ public class TestWideDecimal {
         assertTableFunctionDecimalParameter(100000, 40000, new BigDecimal("0.25").setScale(40000));
     }
 
+    public static void test_wide_decimal_table_function_parameter_widths() throws Exception {
+        // fixed-size storage
+        assertTableFunctionDecimalParameter(4, 1, new BigDecimal("-123.4"));
+        assertTableFunctionDecimalParameter(9, 2, new BigDecimal("1234567.89"));
+        assertTableFunctionDecimalParameter(18, 3, fullWidthValue(18, 3).negate());
+        assertTableFunctionDecimalParameter(38, 10, fullWidthValue(38, 10));
+        assertTableFunctionDecimalParameter(38, 0, fullWidthValue(38, 0).negate());
+        // BIGNUM storage: the narrowest width, values on both sides of 128 bits
+        assertTableFunctionDecimalParameter(39, 0, fullWidthValue(39, 0));
+        assertTableFunctionDecimalParameter(39, 0, new BigDecimal(BigInteger.ONE.shiftLeft(127).negate()));
+        assertTableFunctionDecimalParameter(39, 0, new BigDecimal(BigInteger.ONE.shiftLeft(127)));
+        assertTableFunctionDecimalParameter(39, 39, new BigDecimal("0.5").setScale(39));
+        // BIGNUM storage: the widths on both sides of 255 digits
+        assertTableFunctionDecimalParameter(255, 5, fullWidthValue(255, 5).negate());
+        assertTableFunctionDecimalParameter(255, 5, BigDecimal.ONE.setScale(5));
+        assertTableFunctionDecimalParameter(256, 5, fullWidthValue(256, 5));
+        assertTableFunctionDecimalParameter(256, 5, BigDecimal.ZERO.setScale(5));
+    }
+
+    public static void test_wide_decimal_table_function_parameter_null() throws Exception {
+        java.lang.reflect.Field valueRefField = DuckDBValue.class.getDeclaredField("valueRef");
+        valueRefField.setAccessible(true);
+        for (int width : new int[] {18, 38, 39, 60, 300}) {
+            AtomicReference<Object[]> seen = new AtomicReference<>();
+            try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+                 DuckDBLogicalType decimalType = DuckDBLogicalType.decimal(width, 2)) {
+                DuckDBFunctions.tableFunction()
+                    .withName("java_wide_null_param")
+                    .withParameter(decimalType)
+                    .withFunction(new DuckDBTableFunction<Object, AtomicBoolean, Object>() {
+                        @Override
+                        public Object bind(DuckDBTableFunctionBindInfo info) throws Exception {
+                            info.addResultColumn("col1", int.class);
+                            DuckDBValue param = info.getParameter(0);
+                            // same as in C API v1, the binding returns zero for a NULL value
+                            BigDecimal raw = duckdb_get_decimal((ByteBuffer) valueRefField.get(param));
+                            seen.set(new Object[] {param.isNull(), param.getBigDecimal(), raw});
+                            return null;
+                        }
+
+                        @Override
+                        public AtomicBoolean init(DuckDBTableFunctionInitInfo info) throws Exception {
+                            return new AtomicBoolean(false);
+                        }
+
+                        @Override
+                        public long apply(DuckDBTableFunctionCallInfo info, DuckDBDataChunkWriter output)
+                            throws Exception {
+                            return 0;
+                        }
+                    })
+                    .register(conn);
+                try (ResultSet rs =
+                         stmt.executeQuery("FROM java_wide_null_param(CAST(NULL AS DECIMAL(" + width + ",2)))")) {
+                    assertFalse(rs.next());
+                }
+                assertEquals(seen.get()[0], true);
+                assertNull(seen.get()[1]);
+                assertEquals(seen.get()[2], BigDecimal.ZERO);
+            }
+        }
+    }
+
     public static void test_wide_decimal_logical_type() throws Exception {
         int[][] params = new int[][] {{39, 0}, {76, 76}, {255, 10}, {256, 1}, {300, 299}, {1000000, 5}};
         for (int[] param : params) {

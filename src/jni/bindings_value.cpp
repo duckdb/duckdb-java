@@ -272,20 +272,37 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1get_1bignum(JNI
 }
 
 /*
- * Reads a DECIMAL that is stored as a BIGNUM blob (wider than 38 digits), returns nullptr for other values.
+ * The widest DECIMAL that is stored as a fixed-size integer, wider decimals are stored as BIGNUM blobs.
  */
-static jobject get_wide_decimal(JNIEnv *env, duckdb_v2_value_handle val) {
-	v2_logical_type lt;
+static constexpr uint32_t MAX_FIXED_SIZE_DECIMAL_WIDTH = 38;
+
+/*
+ * Reads the type of the value, returns true if it is a DECIMAL that is stored as a BIGNUM blob.
+ */
+static bool is_wide_decimal(duckdb_v2_value_handle val, v2_logical_type &lt) {
 	if (duckdb_v2_value_get_logical_type(val, lt.out(), nullptr) != DUCKDB_V2_ERROR_NONE) {
-		return nullptr;
+		return false;
 	}
 	if (logical_type_to_capi(lt.get()) != capi_type::DECIMAL) {
+		return false;
+	}
+	return get_decimal_param(lt.get(), 0) > MAX_FIXED_SIZE_DECIMAL_WIDTH;
+}
+
+/*
+ * Reads a DECIMAL that is stored as a BIGNUM blob (wider than 38 digits), returns nullptr for a NULL value.
+ */
+static jobject get_wide_decimal(JNIEnv *env, duckdb_v2_value_handle val, duckdb_v2_logical_type_handle lt) {
+	bool is_null = false;
+	if (duckdb_v2_value_is_null(val, &is_null, nullptr) != DUCKDB_V2_ERROR_NONE || is_null) {
 		return nullptr;
 	}
-	uint32_t scale = get_decimal_param(lt.get(), 1);
+	uint32_t scale = get_decimal_param(lt, 1);
 	const char *blob_ptr = nullptr;
 	idx_t blob_length = 0;
-	if (duckdb_v2_value_get_blob(val, &blob_ptr, &blob_length, nullptr) != DUCKDB_V2_ERROR_NONE) {
+	v2_error err;
+	if (duckdb_v2_value_get_blob(val, &blob_ptr, &blob_length, err.out()) != DUCKDB_V2_ERROR_NONE) {
+		throw_sql_exception(env, err);
 		return nullptr;
 	}
 	jbyteArray blob = make_jbyteArray(env, blob_ptr, blob_length);
@@ -310,13 +327,16 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1get_1decimal(JN
 	duckdb_v2_hugeint_t dec_value = {0, 0};
 	uint32_t dec_width = 0;
 	uint32_t dec_scale = 0;
-	if (duckdb_v2_value_get_decimal(val, &dec_value, &dec_width, &dec_scale, nullptr) != DUCKDB_V2_ERROR_NONE) {
-		// a decimal that is wider than 255 digits, or whose unscaled value does not fit in 128 bits, is read
-		// exactly from its BIGNUM storage
-		jobject wide = get_wide_decimal(env, val);
+	// A decimal that is wider than 38 digits is read exactly from its BIGNUM storage. value_get_decimal is not
+	// tried for it: that call fails, with an error that is created and formatted for every such value, when
+	// the unscaled value does not fit in 128 bits.
+	v2_logical_type lt;
+	if (is_wide_decimal(val, lt)) {
+		jobject wide = get_wide_decimal(env, val, lt.get());
 		if (wide != nullptr || env->ExceptionCheck()) {
 			return wide;
 		}
+	} else if (duckdb_v2_value_get_decimal(val, &dec_value, &dec_width, &dec_scale, nullptr) != DUCKDB_V2_ERROR_NONE) {
 		dec_value = {0, 0};
 		dec_scale = 0;
 	}
