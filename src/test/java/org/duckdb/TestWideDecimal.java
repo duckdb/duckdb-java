@@ -641,61 +641,70 @@ public class TestWideDecimal {
         }
     }
 
-    public static void test_wide_decimal_table_function_parameter() throws Exception {
-        // 60 digits: beyond 128 bits, 300 digits: the width is beyond 255, the last value fits in 128 bits
-        String[] typeNames = new String[] {"DECIMAL(60,2)", "DECIMAL(300,2)", "DECIMAL(60,2)"};
-        BigDecimal[] values =
-            new BigDecimal[] {fullWidthValue(60, 2).negate(), fullWidthValue(300, 2), new BigDecimal("-12345.67")};
-        for (int i = 0; i < values.length; i++) {
-            String typeName = typeNames[i];
-            BigDecimal value = values[i];
-            int width = Integer.parseInt(typeName.substring("DECIMAL(".length(), typeName.indexOf(',')));
-            AtomicReference<BigDecimal> seen = new AtomicReference<>();
-            try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
-                 DuckDBLogicalType decimalType = DuckDBLogicalType.decimal(width, 2)) {
-                DuckDBFunctions.tableFunction()
-                    .withName("java_wide_param")
-                    .withParameter(decimalType)
-                    .withFunction(new DuckDBTableFunction<BigDecimal, AtomicBoolean, Object>() {
-                        @Override
-                        public BigDecimal bind(DuckDBTableFunctionBindInfo info) throws Exception {
-                            info.addResultColumn("col1", decimalType);
-                            BigDecimal param = info.getParameter(0).getBigDecimal();
-                            seen.set(param);
-                            return param;
-                        }
+    // DuckDBValue#getBigDecimal on a bind parameter of a table function
+    private static void assertTableFunctionDecimalParameter(int width, int scale, BigDecimal value) throws Exception {
+        String typeName = "DECIMAL(" + width + "," + scale + ")";
+        AtomicReference<BigDecimal> seen = new AtomicReference<>();
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             DuckDBLogicalType decimalType = DuckDBLogicalType.decimal(width, scale)) {
+            DuckDBFunctions.tableFunction()
+                .withName("java_wide_param")
+                .withParameter(decimalType)
+                .withFunction(new DuckDBTableFunction<BigDecimal, AtomicBoolean, Object>() {
+                    @Override
+                    public BigDecimal bind(DuckDBTableFunctionBindInfo info) throws Exception {
+                        info.addResultColumn("col1", decimalType);
+                        BigDecimal param = info.getParameter(0).getBigDecimal();
+                        seen.set(param);
+                        return param;
+                    }
 
-                        @Override
-                        public AtomicBoolean init(DuckDBTableFunctionInitInfo info) throws Exception {
-                            return new AtomicBoolean(false);
-                        }
+                    @Override
+                    public AtomicBoolean init(DuckDBTableFunctionInitInfo info) throws Exception {
+                        return new AtomicBoolean(false);
+                    }
 
-                        @Override
-                        public long apply(DuckDBTableFunctionCallInfo info, DuckDBDataChunkWriter output)
-                            throws Exception {
-                            AtomicBoolean done = info.getInitData();
-                            if (done.getAndSet(true)) {
-                                return 0;
-                            }
-                            BigDecimal bindData = info.getBindData();
-                            output.vector(0).setBigDecimal(0, bindData);
-                            output.vector(0).setNull(1);
-                            return 2;
+                    @Override
+                    public long apply(DuckDBTableFunctionCallInfo info, DuckDBDataChunkWriter output) throws Exception {
+                        AtomicBoolean done = info.getInitData();
+                        if (done.getAndSet(true)) {
+                            return 0;
                         }
-                    })
-                    .register(conn);
-                try (ResultSet rs = stmt.executeQuery("FROM java_wide_param(CAST('" + value.toPlainString() + "' AS " +
-                                                      typeName + "))")) {
-                    assertEquals(seen.get(), value);
-                    assertEquals(rs.getMetaData().getColumnTypeName(1), typeName);
-                    assertTrue(rs.next());
-                    assertEquals(rs.getBigDecimal(1), value);
-                    assertTrue(rs.next());
-                    assertNull(rs.getBigDecimal(1));
-                    assertFalse(rs.next());
-                }
+                        BigDecimal bindData = info.getBindData();
+                        output.vector(0).setBigDecimal(0, bindData);
+                        output.vector(0).setNull(1);
+                        return 2;
+                    }
+                })
+                .register(conn);
+            try (ResultSet rs = stmt.executeQuery("FROM java_wide_param(CAST('" + value.toPlainString() + "' AS " +
+                                                  typeName + "))")) {
+                assertEquals(seen.get(), value);
+                assertEquals(rs.getMetaData().getColumnTypeName(1), typeName);
+                assertTrue(rs.next());
+                assertEquals(rs.getBigDecimal(1), value);
+                assertTrue(rs.next());
+                assertNull(rs.getBigDecimal(1));
+                assertFalse(rs.next());
             }
         }
+    }
+
+    public static void test_wide_decimal_table_function_parameter() throws Exception {
+        // 60 digits: beyond 128 bits
+        assertTableFunctionDecimalParameter(60, 2, fullWidthValue(60, 2).negate());
+        // 300 digits: the width is beyond 255
+        assertTableFunctionDecimalParameter(300, 2, fullWidthValue(300, 2));
+        // the value fits in 128 bits
+        assertTableFunctionDecimalParameter(60, 2, new BigDecimal("-12345.67"));
+    }
+
+    public static void test_wide_decimal_table_function_parameter_scale() throws Exception {
+        assertTableFunctionDecimalParameter(60, 0, fullWidthValue(60, 0));
+        assertTableFunctionDecimalParameter(60, 60, fullWidthValue(60, 60).negate());
+        assertTableFunctionDecimalParameter(300, 299, fullWidthValue(300, 299));
+        assertTableFunctionDecimalParameter(300, 256, new BigDecimal("-1.5").setScale(256));
+        assertTableFunctionDecimalParameter(100000, 40000, new BigDecimal("0.25").setScale(40000));
     }
 
     public static void test_wide_decimal_logical_type() throws Exception {

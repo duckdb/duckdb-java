@@ -15,6 +15,12 @@ duckdb_v2_logical_type_handle logical_type_buf_to_logical_type(JNIEnv *env, jobj
 jobject make_logical_type_buf(JNIEnv *env, duckdb_v2_logical_type_handle logical_type);
 
 /**
+ * Reads the width (index 0) or the scale (index 1) parameter of a DECIMAL type, returns 0 if the parameter
+ * cannot be read.
+ */
+uint32_t get_decimal_param(duckdb_v2_logical_type_handle logical_type, idx_t index);
+
+/**
  * Data chunks are passed to Java as C API v2 handles, owned (created or fetched chunks) or borrowed
  * (chunks passed to function callbacks).
  */

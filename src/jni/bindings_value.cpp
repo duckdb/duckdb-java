@@ -282,15 +282,7 @@ static jobject get_wide_decimal(JNIEnv *env, duckdb_v2_value_handle val) {
 	if (logical_type_to_capi(lt.get()) != capi_type::DECIMAL) {
 		return nullptr;
 	}
-	const char *name_ptr = nullptr;
-	idx_t name_length = 0;
-	v2_value scale_value;
-	uint32_t scale = 0;
-	if (duckdb_v2_logical_type_get_param(lt.get(), 1, &name_ptr, &name_length, scale_value.out(), nullptr) !=
-	        DUCKDB_V2_ERROR_NONE ||
-	    duckdb_v2_value_get_uint(scale_value.get(), &scale, nullptr) != DUCKDB_V2_ERROR_NONE) {
-		return nullptr;
-	}
+	uint32_t scale = get_decimal_param(lt.get(), 1);
 	const char *blob_ptr = nullptr;
 	idx_t blob_length = 0;
 	if (duckdb_v2_value_get_blob(val, &blob_ptr, &blob_length, nullptr) != DUCKDB_V2_ERROR_NONE) {

@@ -67,10 +67,7 @@ static idx_t get_type_param_count(duckdb_v2_logical_type_handle lt) {
 	return count;
 }
 
-/*
- * Reads the width (index 0) or the scale (index 1) parameter of a DECIMAL type.
- */
-static uint32_t get_decimal_param(duckdb_v2_logical_type_handle lt, idx_t index) {
+uint32_t get_decimal_param(duckdb_v2_logical_type_handle lt, idx_t index) {
 	v2_value value;
 	if (!get_type_param(lt, index, nullptr, &value)) {
 		return 0;
