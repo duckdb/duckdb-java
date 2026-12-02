@@ -418,12 +418,8 @@ public class TestWideDecimal {
             stmt.execute("SET max_decimal_width = 50");
             stmt.execute("CREATE TABLE wide (d DECIMAL(50,3))");
             stmt.execute("SET max_decimal_width = 38");
-            try (DuckDBSingleValueAppender appender =
-                     conn.unwrap(DuckDBConnection.class)
-                         .createSingleValueAppender(DuckDBConnection.DEFAULT_SCHEMA, "wide")) {
-                appender.beginRow();
-                appender.appendBigDecimal(value);
-                appender.endRow();
+            try (DuckDBAppender appender = conn.unwrap(DuckDBConnection.class).createAppender("wide")) {
+                appender.beginRow().append(value).endRow();
                 appender.flush();
             }
             try (ResultSet rs = stmt.executeQuery("SELECT d FROM wide")) {
@@ -719,30 +715,6 @@ public class TestWideDecimal {
                 assertTrue(rs.next());
                 assertEquals(rs.getBigDecimal(1), value);
                 assertEquals(rs.getInt(2), 42);
-                assertFalse(rs.next());
-            }
-        }
-    }
-
-    public static void test_wide_decimal_single_value_appender() throws Exception {
-        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
-             Statement stmt = conn.createStatement()) {
-            stmt.execute("CREATE TABLE wide (id INTEGER, a DECIMAL(39,2), b DECIMAL(300,10))");
-            BigDecimal a = fullWidthValue(39, 2).negate();
-            BigDecimal b = fullWidthValue(300, 10);
-            try (DuckDBSingleValueAppender appender =
-                     conn.createSingleValueAppender(DuckDBConnection.DEFAULT_SCHEMA, "wide")) {
-                appender.beginRow();
-                appender.append(1);
-                appender.appendBigDecimal(a);
-                appender.appendBigDecimal(b);
-                appender.endRow();
-                appender.flush();
-            }
-            try (ResultSet rs = stmt.executeQuery("SELECT a, b FROM wide")) {
-                assertTrue(rs.next());
-                assertEquals(rs.getBigDecimal(1), a);
-                assertEquals(rs.getBigDecimal(2), b);
                 assertFalse(rs.next());
             }
         }

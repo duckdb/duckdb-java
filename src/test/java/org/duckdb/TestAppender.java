@@ -82,6 +82,307 @@ public class TestAppender {
         }
     }
 
+    private static void assertDefaultRows(Statement stmt, String table, int col1, String col2) throws Exception {
+        try (ResultSet rs = stmt.executeQuery("SELECT col1, col2 FROM " + table + " ORDER BY col1")) {
+            assertTrue(rs.next());
+            assertEquals(rs.getInt(1), 1);
+            assertEquals(rs.getString(2), "explicit");
+            assertTrue(rs.next());
+            assertEquals(rs.getInt(1), col1);
+            assertEquals(rs.getString(2), col2);
+            assertFalse(rs.next());
+        }
+    }
+
+    private static void appendDefaultRows(DuckDBAppender appender) throws Exception {
+        try {
+            appender.beginRow().append(1).append("explicit").endRow();
+            appender.beginRow().appendDefault().appendDefault().endRow();
+            assertEquals(appender.flush(), 2L);
+        } finally {
+            appender.close();
+        }
+    }
+
+    public static void test_appender_default_table_name_case() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+
+            stmt.execute("CREATE SCHEMA \"Sch1\"");
+            stmt.execute("CREATE TABLE \"Sch1\".\"Tab1\"(col1 INTEGER DEFAULT 42, col2 VARCHAR DEFAULT 'foo')");
+            // the names are matched like in SQL, regardless of the case
+            appendDefaultRows(conn.createAppender("sch1", "tab1"));
+            assertDefaultRows(stmt, "\"Sch1\".\"Tab1\"", 42, "foo");
+            stmt.execute("DELETE FROM \"Sch1\".\"Tab1\"");
+            appendDefaultRows(conn.createAppender("MEMORY", "SCH1", "TAB1"));
+            assertDefaultRows(stmt, "\"Sch1\".\"Tab1\"", 42, "foo");
+        }
+    }
+
+    public static void test_appender_default_same_table_name() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+
+            // the tables with the same name have different default values
+            stmt.execute("CREATE TABLE main.tab1(col1 INTEGER DEFAULT 42, col2 VARCHAR DEFAULT 'foo')");
+            stmt.execute("CREATE SCHEMA sch1");
+            stmt.execute("CREATE TABLE sch1.tab1(col1 INTEGER DEFAULT 43, col2 VARCHAR DEFAULT 'bar')");
+            stmt.execute("ATTACH ':memory:' AS db1");
+            stmt.execute("CREATE TABLE db1.main.tab1(col1 INTEGER DEFAULT 44, col2 VARCHAR DEFAULT 'baz')");
+
+            appendDefaultRows(conn.createAppender("tab1"));
+            assertDefaultRows(stmt, "memory.main.tab1", 42, "foo");
+            appendDefaultRows(conn.createAppender("sch1", "tab1"));
+            assertDefaultRows(stmt, "memory.sch1.tab1", 43, "bar");
+            appendDefaultRows(conn.createAppender("db1", "main", "tab1"));
+            assertDefaultRows(stmt, "db1.main.tab1", 44, "baz");
+
+            // the temporary table is the one that the name without a schema is resolved to
+            stmt.execute("CREATE TEMPORARY TABLE tab1(col1 INTEGER DEFAULT 45, col2 VARCHAR DEFAULT 'boo')");
+            appendDefaultRows(conn.createAppender("tab1"));
+            assertDefaultRows(stmt, "temp.main.tab1", 45, "boo");
+            assertDefaultRows(stmt, "memory.main.tab1", 42, "foo");
+        }
+    }
+
+    public static void test_appender_default_all_rows() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+
+            stmt.execute("CREATE TABLE tab1(col1 INTEGER DEFAULT 42, col2 VARCHAR DEFAULT 'foo', col3 INTEGER, "
+                         + "col4 VARCHAR DEFAULT 'bar')");
+            // more rows than a chunk has
+            int count = (1 << 12) + 7;
+            try (DuckDBAppender appender = conn.createAppender("tab1")) {
+                for (int i = 0; i < count; i++) {
+                    // col1 and col2 have the default values in all the rows, col3 has the NULL default
+                    appender.beginRow().appendDefault().appendDefault();
+                    if (i % 2 == 0) {
+                        appender.append(i);
+                    } else {
+                        appender.appendDefault();
+                    }
+                    appender.append("row" + i).endRow();
+                }
+                appender.flush();
+                // all the columns have the default values
+                appender.beginRow().appendDefault().appendDefault().appendDefault().appendDefault().endRow();
+                appender.beginRow().appendDefault().appendDefault().appendDefault().appendDefault().endRow();
+                assertEquals(appender.flush(), 2L);
+            }
+
+            try (ResultSet rs = stmt.executeQuery(
+                     "SELECT count(*), count(*) FILTER (col1 = 42 AND col2 = 'foo'), count(col3), sum(col3), "
+                     + "count(*) FILTER (col4 = 'bar'), count(DISTINCT col4) FROM tab1")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getLong(1), count + 2L);
+                assertEquals(rs.getLong(2), count + 2L);
+                long evenCount = (count + 1) / 2;
+                assertEquals(rs.getLong(3), evenCount);
+                assertEquals(rs.getLong(4), evenCount * (evenCount - 1));
+                assertEquals(rs.getLong(5), 2L);
+                assertEquals(rs.getLong(6), count + 1L);
+                assertFalse(rs.next());
+            }
+        }
+    }
+
+    public static void test_appender_default_some_rows() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+
+            stmt.execute("CREATE TABLE tab1(id INTEGER, col1 INTEGER DEFAULT 42, col2 VARCHAR DEFAULT 'foo', "
+                         + "col3 VARCHAR[] DEFAULT ['bar', 'baz'], col4 DECIMAL(10,2) DEFAULT 1.5)");
+            int count = (1 << 11) + 100;
+            try (DuckDBAppender appender = conn.createAppender("tab1")) {
+                for (int i = 0; i < count; i++) {
+                    appender.beginRow().append(i);
+                    if (i % 3 == 0) {
+                        appender.appendDefault();
+                    } else {
+                        appender.append(i);
+                    }
+                    if (i % 5 == 0) {
+                        appender.append("row" + i);
+                    } else {
+                        appender.appendDefault();
+                    }
+                    if (i % 2 == 0) {
+                        appender.appendDefault();
+                    } else {
+                        appender.appendNull();
+                    }
+                    if (i == 7) {
+                        appender.append(new BigDecimal("7.25"));
+                    } else {
+                        appender.appendDefault();
+                    }
+                    appender.endRow();
+                }
+            }
+
+            try (ResultSet rs = stmt.executeQuery("SELECT id, col1, col2, col3::VARCHAR, col4 FROM tab1 ORDER BY id")) {
+                for (int i = 0; i < count; i++) {
+                    assertTrue(rs.next());
+                    assertEquals(rs.getInt(1), i);
+                    assertEquals(rs.getInt(2), i % 3 == 0 ? 42 : i);
+                    assertEquals(rs.getString(3), i % 5 == 0 ? "row" + i : "foo");
+                    assertEquals(rs.getString(4), i % 2 == 0 ? "[bar, baz]" : null);
+                    assertEquals(rs.getBigDecimal(5), new BigDecimal(i == 7 ? "7.25" : "1.50"));
+                }
+                assertFalse(rs.next());
+            }
+        }
+    }
+
+    public static void test_appender_default_volatile() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+
+            stmt.execute("CREATE SEQUENCE seq1");
+            stmt.execute("CREATE TABLE tab1(id BIGINT DEFAULT nextval('seq1'), col1 VARCHAR, "
+                         + "col2 UUID DEFAULT uuid(), col3 TIMESTAMP DEFAULT now())");
+            int count = (1 << 11) + 100;
+            try (DuckDBAppender appender = conn.createAppender("tab1")) {
+                // the default values are evaluated for every row
+                for (int i = 0; i < count; i++) {
+                    appender.beginRow().appendDefault().append("all").appendDefault().appendDefault().endRow();
+                }
+                appender.flush();
+                // also when only some of the rows have them
+                for (int i = 0; i < count; i++) {
+                    appender.beginRow();
+                    if (i % 2 == 0) {
+                        appender.appendDefault();
+                    } else {
+                        appender.append(-1L - i);
+                    }
+                    appender.append("some").appendDefault().appendDefault().endRow();
+                }
+                appender.flush();
+            }
+
+            try (ResultSet rs = stmt.executeQuery(
+                     "SELECT col1, count(*), count(DISTINCT id), min(id), max(id), count(DISTINCT col2), "
+                     + "count(col3) FROM tab1 GROUP BY col1 ORDER BY col1")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getString(1), "all");
+                assertEquals(rs.getLong(2), (long) count);
+                assertEquals(rs.getLong(3), (long) count);
+                assertEquals(rs.getLong(4), 1L);
+                assertEquals(rs.getLong(5), (long) count);
+                assertEquals(rs.getLong(6), (long) count);
+                assertEquals(rs.getLong(7), (long) count);
+                assertTrue(rs.next());
+                assertEquals(rs.getString(1), "some");
+                assertEquals(rs.getLong(2), (long) count);
+                assertEquals(rs.getLong(3), (long) count);
+                assertEquals(rs.getLong(4), (long) -count);
+                assertEquals(rs.getLong(5), count + count / 2L);
+                assertEquals(rs.getLong(6), (long) count);
+                assertEquals(rs.getLong(7), (long) count);
+                assertFalse(rs.next());
+            }
+        }
+    }
+
+    public static void test_appender_default_not_null() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+
+            stmt.execute("CREATE TABLE tab1(col1 INTEGER NOT NULL, col2 VARCHAR DEFAULT 'foo')");
+            // the column has no default value
+            DuckDBAppender appender = conn.createAppender("tab1");
+            appender.beginRow().appendDefault().appendDefault().endRow();
+            String message = assertThrows(appender::flush, SQLException.class);
+            assertTrue(message.contains("NOT NULL constraint failed"), message);
+            appender.close();
+
+            try (DuckDBAppender appender2 = conn.createAppender("tab1")) {
+                appender2.beginRow().append(42).appendDefault().endRow();
+                assertEquals(appender2.flush(), 1L);
+            }
+
+            try (ResultSet rs = stmt.executeQuery("SELECT col1, col2 FROM tab1")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getInt(1), 42);
+                assertEquals(rs.getString(2), "foo");
+                assertFalse(rs.next());
+            }
+        }
+    }
+
+    public static void test_appender_generated_column() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+
+            stmt.execute("CREATE TABLE tab1(col1 INTEGER, col2 INTEGER GENERATED ALWAYS AS (col1 * 2), col3 VARCHAR)");
+            // the values of the generated column are not appended
+            try (DuckDBAppender appender = conn.createAppender("tab1")) {
+                appender.beginRow().append(41).append("foo").endRow();
+                appender.beginRow().append(42).append("bar").endRow();
+                assertEquals(appender.flush(), 2L);
+                appender.beginRow().append(43).appendNull().endRow();
+                // a row has two values
+                appender.beginRow().append(44).append("baz");
+                assertThrows(() -> { appender.append(88); }, SQLException.class);
+                appender.endRow();
+            }
+
+            try (ResultSet rs = stmt.executeQuery("SELECT col1, col2, col3 FROM tab1 ORDER BY col1")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getInt(1), 41);
+                assertEquals(rs.getInt(2), 82);
+                assertEquals(rs.getString(3), "foo");
+                assertTrue(rs.next());
+                assertEquals(rs.getInt(1), 42);
+                assertEquals(rs.getInt(2), 84);
+                assertEquals(rs.getString(3), "bar");
+                assertTrue(rs.next());
+                assertEquals(rs.getInt(1), 43);
+                assertEquals(rs.getInt(2), 86);
+                assertNull(rs.getString(3));
+                assertTrue(rs.next());
+                assertEquals(rs.getInt(1), 44);
+                assertEquals(rs.getInt(2), 88);
+                assertEquals(rs.getString(3), "baz");
+                assertFalse(rs.next());
+            }
+        }
+    }
+
+    public static void test_appender_generated_column_default() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+
+            // the generated columns come before the columns with the default values
+            stmt.execute("CREATE TABLE tab1(gen1 INTEGER GENERATED ALWAYS AS (col1 + 1) VIRTUAL, "
+                         + "col1 INTEGER DEFAULT 42, gen2 VARCHAR AS (col2 || 'bar'), col2 VARCHAR DEFAULT 'foo', "
+                         + "col3 INTEGER)");
+            try (DuckDBAppender appender = conn.createAppender("tab1")) {
+                appender.beginRow().appendDefault().appendDefault().appendDefault().endRow();
+                appender.beginRow().append(1).append("baz").append(2).endRow();
+                assertEquals(appender.flush(), 2L);
+            }
+
+            try (ResultSet rs = stmt.executeQuery("SELECT gen1, col1, gen2, col2, col3 FROM tab1 ORDER BY col1 DESC")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getInt(1), 43);
+                assertEquals(rs.getInt(2), 42);
+                assertEquals(rs.getString(3), "foobar");
+                assertEquals(rs.getString(4), "foo");
+                assertNull(rs.getObject(5));
+                assertTrue(rs.next());
+                assertEquals(rs.getInt(1), 2);
+                assertEquals(rs.getInt(2), 1);
+                assertEquals(rs.getString(3), "bazbar");
+                assertEquals(rs.getString(4), "baz");
+                assertEquals(rs.getInt(5), 2);
+                assertFalse(rs.next());
+            }
+        }
+    }
+
     public static void test_appender_boolean() throws Exception {
         try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
              Statement stmt = conn.createStatement()) {

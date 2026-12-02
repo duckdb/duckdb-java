@@ -102,8 +102,6 @@ enum ErrorCode {
     DRIVER_SESSION_MARKER(2204, "DuckDBDriver", SQLState.CONNECTION_REJECTED, "Connection init marker"),
     DRIVER_NATIVE_WRAP(2205, "DuckDBDriver", SQLState.CONNECTION_UNABLE_ESTABLISH, "Native startup error"),
 
-    SINGLE_VALUE_BAD_CONNECTION(2300, "DuckDBSingleValueAppender", SQLState.CONNECTION_CLOSED, "Invalid connection"),
-
     PREPARED_CONNECTION_NULL(2400, "DuckDBPreparedStatement", SQLState.PARAMETER_INDEX_OUT_OF_RANGE,
                              "connection parameter cannot be null"),
     PREPARED_SQL_NULL(2401, "DuckDBPreparedStatement", SQLState.PARAMETER_INDEX_OUT_OF_RANGE,
