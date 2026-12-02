@@ -873,6 +873,104 @@ public class TestDuckDBJDBC {
         }
     }
 
+    public static void test_search_path_entry() throws Exception {
+        assertEquals(DuckDBCore.firstSearchPathEntry(""), emptyList());
+        assertEquals(DuckDBCore.firstSearchPathEntry("main"), singletonList("main"));
+        assertEquals(DuckDBCore.firstSearchPathEntry("db1.main"), asList("db1", "main"));
+        assertEquals(DuckDBCore.firstSearchPathEntry("db1.main,db2.sch2"), asList("db1", "main"));
+        assertEquals(DuckDBCore.firstSearchPathEntry("\"my.db\".\"my,schema\",db2.sch2"), asList("my.db", "my,schema"));
+        assertEquals(DuckDBCore.firstSearchPathEntry("\"my\"\"schema\""), singletonList("my\"schema"));
+    }
+
+    public static void test_get_set_schema_catalog_quoted_names() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            String catalog = conn.getCatalog();
+            stmt.execute("CREATE SCHEMA \"my.schema\"");
+            stmt.execute("CREATE SCHEMA \"my\"\"other,schema\"");
+            stmt.execute("ATTACH ':memory:' AS \"my.db\"");
+            stmt.execute("CREATE SCHEMA \"my.db\".sch1");
+
+            // the name of the schema is not split into a catalog and a schema
+            conn.setSchema("my.schema");
+            assertEquals(conn.getSchema(), "my.schema");
+            assertEquals(conn.getCatalog(), catalog);
+            conn.setSchema("my\"other,schema");
+            assertEquals(conn.getSchema(), "my\"other,schema");
+            assertEquals(conn.getCatalog(), catalog);
+            assertThrows(() -> conn.setSchema("sch1"), SQLException.class);
+            assertEquals(conn.getSchema(), "my\"other,schema");
+
+            conn.setCatalog("my.db");
+            assertEquals(conn.getCatalog(), "my.db");
+            assertEquals(conn.getSchema(), DuckDBConnection.DEFAULT_SCHEMA);
+            conn.setSchema("sch1");
+            assertEquals(conn.getCatalog(), "my.db");
+            assertEquals(conn.getSchema(), "sch1");
+
+            stmt.execute("USE " + catalog + ".\"my.schema\"");
+            assertEquals(conn.getCatalog(), catalog);
+            assertEquals(conn.getSchema(), "my.schema");
+            try (ResultSet rs = stmt.executeQuery("SELECT current_database(), current_schema()")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getString(1), catalog);
+                assertEquals(rs.getString(2), "my.schema");
+            }
+            // a catalog that is not attached
+            assertThrows(() -> conn.setCatalog("sch1"), SQLException.class);
+            assertEquals(conn.getCatalog(), catalog);
+        }
+    }
+
+    public static void test_get_schema_catalog_streaming_result() throws Exception {
+        Properties config = new Properties();
+        config.put(JDBC_STREAM_RESULTS, true);
+        try (Connection conn = DriverManager.getConnection(JDBC_URL, config); Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE SCHEMA sch1");
+            stmt.execute("SET schema = 'sch1'");
+            long count = 100000;
+            try (ResultSet rs = stmt.executeQuery("SELECT i FROM range(" + count + ") t(i)")) {
+                assertTrue(rs.next());
+                // the current schema and catalog are read without a query, the result that is streamed stays open
+                assertEquals(conn.getSchema(), "sch1");
+                assertEquals(conn.getCatalog(), "memory");
+                assertEquals(conn.getMetaData().getConnection().getSchema(), "sch1");
+                long rows = 1;
+                long sum = rs.getLong(1);
+                while (rs.next()) {
+                    rows++;
+                    sum += rs.getLong(1);
+                }
+                assertEquals(rows, count);
+                assertEquals(sum, count * (count - 1) / 2);
+            }
+        }
+    }
+
+    public static void test_get_schema_catalog_aborted_transaction() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL)) {
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute("CREATE SCHEMA sch1");
+                stmt.execute("CREATE TABLE tab1 (col1 INTEGER PRIMARY KEY)");
+                stmt.execute("INSERT INTO tab1 VALUES (42)");
+                stmt.execute("SET schema = 'sch1'");
+            }
+            conn.setAutoCommit(false);
+            try (Statement stmt = conn.createStatement()) {
+                assertThrows(() -> stmt.execute("INSERT INTO main.tab1 VALUES (42)"), SQLException.class);
+            }
+            try (Statement stmt = conn.createStatement()) {
+                String message = assertThrows(() -> stmt.execute("SELECT 42"), SQLException.class);
+                assertTrue(message.contains("transaction is aborted"), message);
+            }
+            // no query is run to read the current schema and catalog
+            assertEquals(conn.getSchema(), "sch1");
+            assertEquals(conn.getCatalog(), "memory");
+            conn.rollback();
+            assertEquals(conn.getSchema(), "sch1");
+            assertEquals(conn.getCatalog(), "memory");
+        }
+    }
+
     public static void test_get_schema() throws Exception {
         DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
 

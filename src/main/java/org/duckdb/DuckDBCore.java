@@ -75,6 +75,8 @@ final class DuckDBCore {
 
     private static final byte[] STREAM_RESULTS_OPTION = "jdbc_stream_results".getBytes(UTF_8);
     private static final byte[] MAX_DECIMAL_WIDTH_OPTION = "max_decimal_width".getBytes(UTF_8);
+    private static final byte[] SCHEMA_OPTION = "schema".getBytes(UTF_8);
+    private static final byte[] SEARCH_PATH_OPTION = "search_path".getBytes(UTF_8);
 
     // The widest DECIMAL that is stored as a fixed-size integer, wider decimals are stored as BIGNUM blobs
     private static final int MAX_FIXED_SIZE_DECIMAL_WIDTH = 38;
@@ -380,34 +382,38 @@ final class DuckDBCore {
     static List<String> queryStrings(DuckDBConnection connection, String sql) throws SQLException {
         connection.queryGate.acquireUninterruptibly();
         try {
-            ByteBuffer conn = conn(connection.connRef);
-            ByteBuffer statement = parseSingleStatement(conn, sql);
-            ByteBuffer result;
-            try {
-                result = duckdb_v2_statement_execute(conn, statement, null);
-            } finally {
-                duckdb_v2_sql_statement_destroy(statement);
-            }
-            try {
-                List<String> res = new ArrayList<>();
-                ByteBuffer chunk;
-                while ((chunk = duckdb_v2_result_fetch_chunk(result)) != null) {
-                    try {
-                        int rowCount = (int) duckdb_data_chunk_get_size(chunk);
-                        ByteBuffer vec = duckdb_data_chunk_get_vector(chunk, 0);
-                        for (int row = 0; row < rowCount; row++) {
-                            res.add(valueToString(vec, row));
-                        }
-                    } finally {
-                        duckdb_destroy_data_chunk(chunk);
-                    }
-                }
-                return res;
-            } finally {
-                duckdb_v2_result_destroy(result);
-            }
+            return queryStrings(conn(connection.connRef), sql);
         } finally {
             connection.queryGate.release();
+        }
+    }
+
+    /** Runs the query on the connection that is not used by anything else. */
+    static List<String> queryStrings(ByteBuffer conn, String sql) throws SQLException {
+        ByteBuffer statement = parseSingleStatement(conn, sql);
+        ByteBuffer result;
+        try {
+            result = duckdb_v2_statement_execute(conn, statement, null);
+        } finally {
+            duckdb_v2_sql_statement_destroy(statement);
+        }
+        try {
+            List<String> res = new ArrayList<>();
+            ByteBuffer chunk;
+            while ((chunk = duckdb_v2_result_fetch_chunk(result)) != null) {
+                try {
+                    int rowCount = (int) duckdb_data_chunk_get_size(chunk);
+                    ByteBuffer vec = duckdb_data_chunk_get_vector(chunk, 0);
+                    for (int row = 0; row < rowCount; row++) {
+                        res.add(valueToString(vec, row));
+                    }
+                } finally {
+                    duckdb_destroy_data_chunk(chunk);
+                }
+            }
+            return res;
+        } finally {
+            duckdb_v2_result_destroy(result);
         }
     }
 
@@ -433,25 +439,85 @@ final class DuckDBCore {
         }
     }
 
-    private static String queryString(DuckDBConnection connection, String sql) throws SQLException {
-        List<String> res = queryStrings(connection, sql);
-        return res.isEmpty() ? null : res.get(0);
+    // The text of a setting of the session, it is read without running a query on the connection
+    private static String sessionOption(DuckDBConnection connection, byte[] name) throws SQLException {
+        conn(connection.connRef);
+        ByteBuffer value = duckdb_v2_config_get_option_value(connection.config(), name);
+        try {
+            return new String(duckdb_v2_value_to_string(value), UTF_8);
+        } finally {
+            duckdb_v2_value_destroy(value);
+        }
     }
 
+    /**
+     * Returns the parts of the first entry of a search path like {@code db1."my.schema",db2.main}. The parts are
+     * separated with dots and are quoted when they have a dot, a comma or a quote in them.
+     */
+    static List<String> firstSearchPathEntry(String path) {
+        List<String> parts = new ArrayList<>();
+        StringBuilder part = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < path.length(); i++) {
+            char c = path.charAt(i);
+            if (quoted) {
+                if (c != '"') {
+                    part.append(c);
+                } else if (i + 1 < path.length() && path.charAt(i + 1) == '"') {
+                    // an escaped quote
+                    part.append(c);
+                    i++;
+                } else {
+                    quoted = false;
+                }
+            } else if (c == '"') {
+                quoted = true;
+            } else if (c == '.') {
+                parts.add(part.toString());
+                part.setLength(0);
+            } else if (c == ',') {
+                break;
+            } else {
+                part.append(c);
+            }
+        }
+        if (part.length() > 0 || !parts.isEmpty()) {
+            parts.add(part.toString());
+        }
+        return parts;
+    }
+
+    /*
+     * The current schema and catalog are read from the settings of the session and not with a query: a query cannot
+     * run in a transaction that is aborted, and it closes the result that is streamed on the connection.
+     */
+
     static String getSchema(DuckDBConnection connection) throws SQLException {
-        return queryString(connection, "SELECT current_schema()");
+        // the schema of the first entry of the search path
+        List<String> entry = firstSearchPathEntry(sessionOption(connection, SCHEMA_OPTION));
+        return entry.isEmpty() ? null : entry.get(entry.size() - 1);
     }
 
     static String getCatalog(DuckDBConnection connection) throws SQLException {
-        return queryString(connection, "SELECT current_database()");
+        List<String> entry = firstSearchPathEntry(sessionOption(connection, SEARCH_PATH_OPTION));
+        if (entry.size() > 1) {
+            return entry.get(0);
+        }
+        // the search path has no catalog until it is set with a catalog, e.g. by USE
+        return connection.instanceRef.defaultDatabase();
     }
 
+    // The catalog of the schema is looked up in a transaction, so the search path is set with a statement
+
     static void setSchema(DuckDBConnection connection, String schema) throws SQLException {
-        executeSql(connection, "SET schema = " + DuckDBV2Appender.quoteLiteral(schema));
+        // the name is quoted, it is not split into a catalog and a schema
+        executeSql(connection,
+                   "SET schema = " + DuckDBV2Appender.quoteLiteral(DuckDBV2Appender.quoteIdentifier(schema)));
     }
 
     static void setCatalog(DuckDBConnection connection, String catalog) throws SQLException {
-        executeSql(connection, "USE " + DuckDBV2Appender.quoteIdentifier(catalog));
+        executeSql(connection, "USE " + DuckDBV2Appender.quoteIdentifier(catalog) + "." +
+                                   DuckDBV2Appender.quoteIdentifier(DuckDBConnection.DEFAULT_SCHEMA));
     }
 
     // ---------------------------------------------------------------------------------------------------------

@@ -51,6 +51,7 @@ final class DuckDBInstances {
         private int refs = 1;
         private final ByteBuffer environment;
         private ByteBuffer instance;
+        private String defaultDatabase;
         final long address;
 
         private InstanceRef(ByteBuffer environment, ByteBuffer instance, long address) {
@@ -69,6 +70,26 @@ final class DuckDBInstances {
 
         ByteBuffer instance() {
             return instance;
+        }
+
+        /**
+         * The database that the connections to the instance use when their search path has no catalog. It is read
+         * with a connection of its own, so that nothing is run on the connections of the user.
+         */
+        synchronized String defaultDatabase() throws SQLException {
+            if (defaultDatabase == null) {
+                if (instance == null) {
+                    throw new SQLException("The instance is destroyed");
+                }
+                ByteBuffer conn = duckdb_v2_connection_create(instance);
+                try {
+                    List<String> res = DuckDBCore.queryStrings(conn, "SELECT current_database()");
+                    defaultDatabase = res.isEmpty() ? null : res.get(0);
+                } finally {
+                    duckdb_v2_connection_destroy(conn);
+                }
+            }
+            return defaultDatabase;
         }
 
         void release() {
