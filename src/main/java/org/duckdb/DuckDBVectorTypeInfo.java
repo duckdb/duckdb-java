@@ -78,7 +78,8 @@ final class DuckDBVectorTypeInfo {
                     DuckDBBindings.CAPIType.capiTypeFromTypeId(duckdb_decimal_internal_type(logicalType));
                 // decimals wider than 38 digits are stored as BIGNUM blobs that have no fixed size
                 boolean wide = internalType == DuckDBBindings.CAPIType.DUCKDB_TYPE_VARINT;
-                int typeSize = wide ? DuckDBColumnTypeMetaData.VARIABLE_TYPE_SIZE : (int) (internalType.widthBytes * 8);
+                short typeSize =
+                    wide ? DuckDBColumnTypeMetaData.VARIABLE_TYPE_SIZE : (short) (internalType.widthBytes * 8);
                 DuckDBColumnTypeMetaData decimalMeta = new DuckDBColumnTypeMetaData(
                     typeSize, duckdb_decimal_width(logicalType), duckdb_decimal_scale(logicalType));
                 return new DuckDBVectorTypeInfo(DuckDBColumnType.DECIMAL, capiType, internalType,

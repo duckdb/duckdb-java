@@ -240,11 +240,14 @@ public final class DuckDBReadableVector {
         }
         switch (typeInfo.storageType) {
         case DUCKDB_TYPE_SMALLINT:
-            return BigDecimal.valueOf(data.getShort(checkedByteOffset(row, Short.BYTES)), typeInfo.decimalMeta.scale);
+            return BigDecimal.valueOf(data.getShort(checkedByteOffset(row, Short.BYTES)),
+                                      typeInfo.decimalMeta.getScale());
         case DUCKDB_TYPE_INTEGER:
-            return BigDecimal.valueOf(data.getInt(checkedByteOffset(row, Integer.BYTES)), typeInfo.decimalMeta.scale);
+            return BigDecimal.valueOf(data.getInt(checkedByteOffset(row, Integer.BYTES)),
+                                      typeInfo.decimalMeta.getScale());
         case DUCKDB_TYPE_BIGINT:
-            return BigDecimal.valueOf(data.getLong(checkedByteOffset(row, Long.BYTES)), typeInfo.decimalMeta.scale);
+            return BigDecimal.valueOf(data.getLong(checkedByteOffset(row, Long.BYTES)),
+                                      typeInfo.decimalMeta.getScale());
         case DUCKDB_TYPE_HUGEINT: {
             int offset = checkedByteOffset(row, typeInfo.widthBytes);
             long lower = data.getLong(offset);
@@ -252,10 +255,10 @@ public final class DuckDBReadableVector {
             return new BigDecimal(upper)
                 .multiply(ULONG_MULTIPLIER)
                 .add(new BigDecimal(Long.toUnsignedString(lower)))
-                .scaleByPowerOfTen(typeInfo.decimalMeta.scale * -1);
+                .scaleByPowerOfTen(typeInfo.decimalMeta.getScale() * -1);
         }
         case DUCKDB_TYPE_VARINT:
-            return DuckDBBignum.toBigDecimal(getBytes(row), typeInfo.decimalMeta.scale);
+            return DuckDBBignum.toBigDecimal(getBytes(row), typeInfo.decimalMeta.getScale());
         default:
             throw new FunctionException("Unsupported DECIMAL storage type: " + typeInfo.storageType);
         }

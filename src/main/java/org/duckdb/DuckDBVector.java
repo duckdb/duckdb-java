@@ -210,13 +210,13 @@ class DuckDBVector {
             switch (meta.type_size) {
             case DuckDBColumnTypeMetaData.VARIABLE_TYPE_SIZE:
                 // wider than 38 digits, the unscaled value arrives as a BIGNUM blob
-                return DuckDBBignum.toBigDecimal((byte[]) varlen_data[idx], meta.scale);
+                return DuckDBBignum.toBigDecimal((byte[]) varlen_data[idx], meta.getScale());
             case 16:
-                return new BigDecimal((int) getbuf(idx, 2).getShort()).scaleByPowerOfTen(meta.scale * -1);
+                return new BigDecimal((int) getbuf(idx, 2).getShort()).scaleByPowerOfTen(meta.getScale() * -1);
             case 32:
-                return new BigDecimal(getbuf(idx, 4).getInt()).scaleByPowerOfTen(meta.scale * -1);
+                return new BigDecimal(getbuf(idx, 4).getInt()).scaleByPowerOfTen(meta.getScale() * -1);
             case 64:
-                return new BigDecimal(getbuf(idx, 8).getLong()).scaleByPowerOfTen(meta.scale * -1);
+                return new BigDecimal(getbuf(idx, 8).getLong()).scaleByPowerOfTen(meta.getScale() * -1);
             case 128:
                 ByteBuffer buf = getbuf(idx, 16);
                 long lower = buf.getLong();
@@ -224,7 +224,7 @@ class DuckDBVector {
                 return new BigDecimal(upper)
                     .multiply(ULONG_MULTIPLIER)
                     .add(new BigDecimal(Long.toUnsignedString(lower)))
-                    .scaleByPowerOfTen(meta.scale * -1);
+                    .scaleByPowerOfTen(meta.getScale() * -1);
             }
         }
         Object o = getObject(idx);

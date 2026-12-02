@@ -58,7 +58,7 @@ public class DuckDBParameterMetaData implements ParameterMetaData {
             return 0;
         }
 
-        return typeMetaData.width;
+        return typeMetaData.getWidth();
     }
 
     @Override
@@ -71,7 +71,7 @@ public class DuckDBParameterMetaData implements ParameterMetaData {
             return 0;
         }
 
-        return typeMetaData.scale;
+        return typeMetaData.getScale();
     }
 
     @Override

@@ -431,11 +431,11 @@ public final class DuckDBWritableVector {
         }
         BigDecimal scaled;
         try {
-            scaled = value.setScale(typeInfo.decimalMeta.scale);
+            scaled = value.setScale(typeInfo.decimalMeta.getScale());
         } catch (ArithmeticException e) {
             throw decimalOutOfRange(value, e);
         }
-        if (scaled.precision() > typeInfo.decimalMeta.width) {
+        if (scaled.precision() > typeInfo.decimalMeta.getWidth()) {
             throw decimalOutOfRange(value);
         }
         switch (typeInfo.storageType) {
@@ -795,7 +795,7 @@ public final class DuckDBWritableVector {
     }
 
     private String decimalTypeName() {
-        return "DECIMAL(" + typeInfo.decimalMeta.width + "," + typeInfo.decimalMeta.scale + ")";
+        return "DECIMAL(" + typeInfo.decimalMeta.getWidth() + "," + typeInfo.decimalMeta.getScale() + ")";
     }
 
     private int checkedRowIndex(long row) {

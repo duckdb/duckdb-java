@@ -325,7 +325,7 @@ public class DuckDBResultSetMetaData implements ResultSetMetaData {
         DuckDBColumnTypeMetaData typeMetaData = column_types_meta[column - 1];
 
         if (typeMetaData != null) {
-            return typeMetaData.width;
+            return typeMetaData.getWidth();
         }
 
         DuckDBColumnType colType = column_types[column - 1];
@@ -380,7 +380,7 @@ public class DuckDBResultSetMetaData implements ResultSetMetaData {
             return 0;
         }
 
-        return typeMetaData.scale;
+        return typeMetaData.getScale();
     }
 
     public String getTableName(int column) throws SQLException {

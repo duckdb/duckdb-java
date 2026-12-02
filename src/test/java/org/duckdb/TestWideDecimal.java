@@ -262,6 +262,85 @@ public class TestWideDecimal {
         }
     }
 
+    public static void test_wide_decimal_column_type_metadata_compat() throws Exception {
+        // the public members keep the types that they had before the wide decimals were supported
+        assertEquals(DuckDBColumnTypeMetaData.class.getField("type_size").getType(), short.class);
+        assertEquals(DuckDBColumnTypeMetaData.class.getField("width").getType(), short.class);
+        assertEquals(DuckDBColumnTypeMetaData.class.getField("scale").getType(), short.class);
+        assertNotNull(DuckDBColumnTypeMetaData.class.getConstructor(short.class, short.class, short.class));
+
+        short typeSize = 128;
+        short width = 38;
+        short scale = 10;
+        DuckDBColumnTypeMetaData narrow = new DuckDBColumnTypeMetaData(typeSize, width, scale);
+        short narrowTypeSize = narrow.type_size;
+        short narrowWidth = narrow.width;
+        short narrowScale = narrow.scale;
+        assertEquals(narrowTypeSize, typeSize);
+        assertEquals(narrowWidth, width);
+        assertEquals(narrowScale, scale);
+        assertEquals(narrow.getWidth(), 38);
+        assertEquals(narrow.getScale(), 10);
+
+        DuckDBColumnTypeMetaData parsed = DuckDBColumnTypeMetaData.parseColumnTypeMetadata("DECIMAL64;18;3");
+        assertEquals(parsed.type_size, (short) 64);
+        assertEquals(parsed.width, (short) 18);
+        assertEquals(parsed.scale, (short) 3);
+        assertEquals(parsed.getWidth(), 18);
+        assertEquals(parsed.getScale(), 3);
+
+        // the short fields cannot hold all the widths and scales of a wide decimal
+        DuckDBColumnTypeMetaData wide = DuckDBColumnTypeMetaData.parseColumnTypeMetadata("DECIMALBIGNUM;300;25");
+        assertEquals(wide.type_size, DuckDBColumnTypeMetaData.VARIABLE_TYPE_SIZE);
+        assertEquals(wide.width, (short) 300);
+        assertEquals(wide.scale, (short) 25);
+        assertEquals(wide.getWidth(), 300);
+        assertEquals(wide.getScale(), 25);
+        DuckDBColumnTypeMetaData widest =
+            DuckDBColumnTypeMetaData.parseColumnTypeMetadata("DECIMALBIGNUM;1000000;40000");
+        assertEquals(widest.width, Short.MAX_VALUE);
+        assertEquals(widest.scale, Short.MAX_VALUE);
+        assertEquals(widest.getWidth(), 1000000);
+        assertEquals(widest.getScale(), 40000);
+        DuckDBColumnTypeMetaData created =
+            new DuckDBColumnTypeMetaData(DuckDBColumnTypeMetaData.VARIABLE_TYPE_SIZE, 32768, 32767);
+        assertEquals(created.width, Short.MAX_VALUE);
+        assertEquals(created.scale, Short.MAX_VALUE);
+        assertEquals(created.getWidth(), 32768);
+        assertEquals(created.getScale(), 32767);
+    }
+
+    public static void test_wide_decimal_metadata_above_short_max() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            BigDecimal value = new BigDecimal("-1.5").setScale(40000);
+            try (ResultSet rs = stmt.executeQuery("SELECT CAST('-1.5' AS DECIMAL(100000,40000))")) {
+                ResultSetMetaData meta = rs.getMetaData();
+                assertEquals(meta.getColumnType(1), Types.DECIMAL);
+                assertEquals(meta.getColumnTypeName(1), "DECIMAL(100000,40000)");
+                assertEquals(meta.getPrecision(1), 100000);
+                assertEquals(meta.getScale(1), 40000);
+                assertTrue(rs.next());
+                assertEquals(rs.getBigDecimal(1), value);
+                assertEquals(rs.getObject(1), value);
+                assertFalse(rs.next());
+            }
+            stmt.execute("CREATE TABLE widest (d DECIMAL(100000,40000))");
+            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO widest VALUES (?)")) {
+                ParameterMetaData meta = ps.getParameterMetaData();
+                assertEquals(meta.getParameterType(1), Types.DECIMAL);
+                assertEquals(meta.getPrecision(1), 100000);
+                assertEquals(meta.getScale(1), 40000);
+                ps.setBigDecimal(1, value);
+                ps.execute();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT d FROM widest")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getBigDecimal(1), value);
+                assertFalse(rs.next());
+            }
+        }
+    }
+
     public static void test_wide_decimal_appender() throws Exception {
         for (boolean inlined : new boolean[] {true, false}) {
             try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
