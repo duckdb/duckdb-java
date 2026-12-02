@@ -1476,8 +1476,7 @@ final class DuckDBCore {
     }
 
     /**
-     * With a connection the value is a bound parameter, its width is checked against the max_decimal_width setting of
-     * the session. Without a connection the width is not checked, such a value is cast to an existing type.
+     * The value is a bound parameter, its width is checked against the max_decimal_width setting of the session.
      */
     private static ByteBuffer decimalValue(DuckDBConnection connection, ByteBuffer factory, BigDecimal decimal)
         throws SQLException {
@@ -1500,18 +1499,13 @@ final class DuckDBCore {
         // A parameter is bound like a literal: the engine refuses a DECIMAL literal that is wider than the
         // max_decimal_width setting of the session, the setting bounds the time and memory that a single value
         // can take. The check is done before the value is converted to a string.
-        ByteBuffer type;
-        if (connection != null) {
-            long limit = maxDecimalWidth(connection);
-            if (precision > limit) {
-                throw invalid("Decimal parameter of " + precision + " digits exceeds the maximum DECIMAL width of " +
-                              limit + " (SET max_decimal_width to allow wider decimals)");
-            }
-            type = parseType(factory, "DECIMAL(" + precision + "," + scale + ")");
-        } else {
-            type = duckdb_create_decimal_type(precision, scale);
+        long limit = maxDecimalWidth(connection);
+        if (precision > limit) {
+            throw invalid("Decimal parameter of " + precision + " digits exceeds the maximum DECIMAL width of " +
+                          limit + " (SET max_decimal_width to allow wider decimals)");
         }
         // the unscaled value does not have to fit in 128 bits, the value is cast from its text
+        ByteBuffer type = parseType(factory, "DECIMAL(" + precision + "," + scale + ")");
         ByteBuffer text = null;
         try {
             text = duckdb_v2_value_create_varchar(factory, decimal.toPlainString().getBytes(UTF_8));
@@ -1524,14 +1518,8 @@ final class DuckDBCore {
         }
     }
 
-    /** Creates the value of a parameter that is not bound to a statement, the caller owns the value. */
-    static ByteBuffer toValue(ByteBuffer factory, Object param) throws SQLException {
-        return toValue(null, factory, param);
-    }
-
     /**
-     * Creates the value of a parameter, the caller owns the value. The connection is given for the parameters that
-     * are bound to a statement, see {@link #decimalValue}.
+     * Creates the value of a parameter that is bound to a statement of the connection, the caller owns the value.
      */
     private static ByteBuffer toValue(DuckDBConnection connection, ByteBuffer factory, Object param)
         throws SQLException {

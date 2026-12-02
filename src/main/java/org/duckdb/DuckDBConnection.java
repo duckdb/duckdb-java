@@ -552,12 +552,6 @@ public final class DuckDBConnection implements java.sql.Connection {
         throw new SQLFeatureNotSupportedException("getNetworkTimeout");
     }
 
-    @SuppressWarnings("deprecation")
-    public DuckDBSingleValueAppender createSingleValueAppender(String schemaName, String tableName)
-        throws SQLException {
-        return new DuckDBSingleValueAppender(this, schemaName, tableName);
-    }
-
     public DuckDBAppender createAppender(String tableName) throws SQLException {
         return createAppender(null, null, tableName);
     }
