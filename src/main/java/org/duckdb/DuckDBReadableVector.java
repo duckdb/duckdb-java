@@ -258,7 +258,11 @@ public final class DuckDBReadableVector {
                 .scaleByPowerOfTen(typeInfo.decimalMeta.getScale() * -1);
         }
         case DUCKDB_TYPE_VARINT:
-            return DuckDBBignum.toBigDecimal(getBytes(row), typeInfo.decimalMeta.getScale());
+            try {
+                return DuckDBBignum.toBigDecimal(getBytes(row), typeInfo.decimalMeta.getScale());
+            } catch (IllegalArgumentException e) {
+                throw new FunctionException("Invalid DECIMAL value at row " + row + ": " + e.getMessage(), e);
+            }
         default:
             throw new FunctionException("Unsupported DECIMAL storage type: " + typeInfo.storageType);
         }

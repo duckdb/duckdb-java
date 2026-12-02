@@ -2,6 +2,7 @@ package org.duckdb;
 
 import static java.time.temporal.ChronoUnit.*;
 import static org.duckdb.DuckDBTimestamp.*;
+import static org.duckdb.JdbcUtils.createSQLException;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -210,7 +211,12 @@ class DuckDBVector {
             switch (meta.type_size) {
             case DuckDBColumnTypeMetaData.VARIABLE_TYPE_SIZE:
                 // wider than 38 digits, the unscaled value arrives as a BIGNUM blob
-                return DuckDBBignum.toBigDecimal((byte[]) varlen_data[idx], meta.getScale());
+                try {
+                    return DuckDBBignum.toBigDecimal((byte[]) varlen_data[idx], meta.getScale());
+                } catch (IllegalArgumentException e) {
+                    throw createSQLException("Invalid DECIMAL value: " + e.getMessage(),
+                                             ErrorCode.VECTOR_DECIMAL_INVALID, e);
+                }
             case 16:
                 return new BigDecimal((int) getbuf(idx, 2).getShort()).scaleByPowerOfTen(meta.getScale() * -1);
             case 32:

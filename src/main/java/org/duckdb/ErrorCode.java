@@ -222,7 +222,12 @@ enum ErrorCode {
     CHUNKED_RESULT_NATIVE(3000, "DuckDBChunkedResult", SQLState.HY000, "Query failed"),
 
     /** Fallback for a native DuckDB error whose text prefix could not be classified. */
-    NATIVE_UNDECODED(3100, "duckdb.native", SQLState.HY000, "Undecoded native DuckDB error");
+    NATIVE_UNDECODED(3100, "duckdb.native", SQLState.HY000, "Undecoded native DuckDB error"),
+
+    // ------------------------------------------------------------------
+    // RESULT VECTORS
+    // ------------------------------------------------------------------
+    VECTOR_DECIMAL_INVALID(3200, "DuckDBVector", SQLState.DATA_EXCEPTION, "Invalid DECIMAL value");
 
     private final String origin;
     private final SQLState state;

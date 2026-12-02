@@ -11,6 +11,7 @@ import java.nio.ByteBuffer;
 import java.sql.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import org.duckdb.test.Thrower;
 
 /**
  * DECIMAL values wider than 38 digits, the unscaled value of such a decimal is stored as a BIGNUM blob.
@@ -59,6 +60,51 @@ public class TestWideDecimal {
         assertThrows(() -> {
             DuckDBBignum.toBigInteger(new byte[] {(byte) 0x80, 0x00, 0x00});
         }, IllegalArgumentException.class);
+    }
+
+    public static void test_wide_decimal_invalid_storage() throws Exception {
+        byte[] truncated = new byte[] {(byte) 0x80, 0x00, 0x00};
+
+        // JDBC getters report it as an SQLException
+        java.lang.reflect.Field varlenData = DuckDBVector.class.getDeclaredField("varlen_data");
+        varlenData.setAccessible(true);
+        DuckDBVector vector = new DuckDBVector("DECIMALBIGNUM;50;2", 4, new boolean[] {false, false, false, true});
+        varlenData.set(vector,
+                       new Object[] {truncated, null, DuckDBBignum.fromBigInteger(BigInteger.valueOf(-12345)), null});
+        for (int idx : new int[] {0, 1}) {
+            final int row = idx;
+            for (Thrower getter :
+                 new Thrower[] {()
+                                    -> vector.getBigDecimal(row),
+                                () -> vector.getObject(row), () -> vector.getLong(row), () -> vector.getDouble(row)}) {
+                try {
+                    getter.run();
+                    fail("invalid DECIMAL value was read");
+                } catch (SQLException e) {
+                    assertTrue(e.getMessage().contains("Invalid DECIMAL value"));
+                    assertEquals(e.getErrorCode(), ErrorCode.VECTOR_DECIMAL_INVALID.getCode());
+                    assertEquals(e.getSQLState(), SQLState.DATA_EXCEPTION.getCode());
+                }
+            }
+        }
+        assertEquals(vector.getBigDecimal(2), new BigDecimal("-123.45"));
+        assertEquals(vector.getObject(2), new BigDecimal("-123.45"));
+        assertNull(vector.getBigDecimal(3));
+
+        // vectors of the user defined functions report it as a FunctionException
+        ByteBuffer decimalType = duckdb_create_decimal_type(50, 2);
+        ByteBuffer vec = duckdb_create_vector(decimalType);
+        try {
+            duckdb_vector_assign_string_element_len(vec, 0, truncated);
+            duckdb_vector_assign_string_element_len(vec, 1, DuckDBBignum.fromBigInteger(BigInteger.valueOf(-12345)));
+            DuckDBReadableVector readable = new DuckDBReadableVector(vec, null, 2);
+            String msg = assertThrows(() -> { readable.getBigDecimal(0); }, DuckDBFunctions.FunctionException.class);
+            assertTrue(msg.contains("Invalid DECIMAL value at row 0"));
+            assertEquals(readable.getBigDecimal(1), new BigDecimal("-123.45"));
+        } finally {
+            duckdb_destroy_vector(vec);
+            duckdb_destroy_logical_type(decimalType);
+        }
     }
 
     public static void test_wide_decimal_bind_fetch() throws Exception {
