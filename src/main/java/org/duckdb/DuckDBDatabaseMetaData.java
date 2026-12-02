@@ -1122,11 +1122,16 @@ public class DuckDBDatabaseMetaData implements DatabaseMetaData {
         return ps.executeQuery();
     }
 
-    // The maximum DECIMAL width is a session setting, the values that do not fit the result columns are clamped
+    // The maximum DECIMAL width is a session setting. The engine never applies a limit below 38 digits (the
+    // fixed-size storage tiers are not bounded by the setting), so the settings below 38 are reported as 38.
+    // The values that do not fit the result columns are clamped.
+    private static final int TYPE_INFO_DECIMAL_MIN_LIMIT = 38;
+    private static final String TYPE_INFO_DECIMAL_LIMIT =
+        "greatest(current_setting('max_decimal_width')::UBIGINT, " + TYPE_INFO_DECIMAL_MIN_LIMIT + ")";
     private static final String TYPE_INFO_DECIMAL_PRECISION =
-        "least(current_setting('max_decimal_width')::UBIGINT, " + Integer.MAX_VALUE + ")";
+        "least(" + TYPE_INFO_DECIMAL_LIMIT + ", " + Integer.MAX_VALUE + ")";
     private static final String TYPE_INFO_DECIMAL_MAX_SCALE =
-        "least(current_setting('max_decimal_width')::UBIGINT, " + Short.MAX_VALUE + ")";
+        "least(" + TYPE_INFO_DECIMAL_LIMIT + ", " + Short.MAX_VALUE + ")";
 
     @Override
     public ResultSet getTypeInfo() throws SQLException {

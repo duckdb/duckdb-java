@@ -507,20 +507,52 @@ public class TestWideDecimal {
                 if (maxWidth != 1000000) {
                     stmt.execute("SET max_decimal_width = " + maxWidth);
                 }
-                int count = 0;
-                try (ResultSet rs = conn.getMetaData().getTypeInfo()) {
-                    while (rs.next()) {
-                        if ("DECIMAL".equals(rs.getString("TYPE_NAME"))) {
-                            assertEquals(rs.getInt("PRECISION"), maxWidth);
-                            assertEquals(rs.getInt("MAXIMUM_SCALE"), Math.min(maxWidth, Short.MAX_VALUE));
-                            count++;
-                        } else {
-                            assertEquals(rs.getInt("PRECISION"), 0);
-                        }
-                    }
-                }
-                assertEquals(count, 2);
+                assertTypeInfoDecimalPrecision(conn, maxWidth);
             }
         }
+    }
+
+    public static void test_wide_decimal_type_info_below_min_width() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            // the engine does not apply a limit below 38 digits, the setting itself is not validated
+            for (int maxWidth : new int[] {37, 10, 1, 0}) {
+                stmt.execute("SET max_decimal_width = " + maxWidth);
+                assertTypeInfoDecimalPrecision(conn, 38);
+                try (ResultSet rs = stmt.executeQuery("SELECT CAST('1.5' AS DECIMAL(38,37))")) {
+                    assertEquals(rs.getMetaData().getPrecision(1), 38);
+                    assertEquals(rs.getMetaData().getScale(1), 37);
+                    assertTrue(rs.next());
+                    assertEquals(rs.getBigDecimal(1), new BigDecimal("1.5").setScale(37));
+                }
+                try (Statement rejected = conn.createStatement()) {
+                    assertThrows(
+                        () -> { rejected.execute("SELECT CAST('1.5' AS DECIMAL(39,37))"); }, SQLException.class);
+                }
+            }
+        }
+    }
+
+    public static void test_wide_decimal_type_info_above_int_max() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            stmt.execute("SET max_decimal_width = 3000000000");
+            assertTypeInfoDecimalPrecision(conn, Integer.MAX_VALUE);
+        }
+    }
+
+    private static void assertTypeInfoDecimalPrecision(Connection conn, int expected) throws Exception {
+        int count = 0;
+        try (ResultSet rs = conn.getMetaData().getTypeInfo()) {
+            while (rs.next()) {
+                if ("DECIMAL".equals(rs.getString("TYPE_NAME"))) {
+                    assertEquals(rs.getInt("PRECISION"), expected);
+                    assertEquals(rs.getInt("MAXIMUM_SCALE"), Math.min(expected, Short.MAX_VALUE));
+                    count++;
+                } else {
+                    assertEquals(rs.getInt("PRECISION"), 0);
+                    assertEquals(rs.getInt("MAXIMUM_SCALE"), 0);
+                }
+            }
+        }
+        assertEquals(count, 2);
     }
 }
