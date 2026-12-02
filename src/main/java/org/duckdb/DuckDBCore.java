@@ -687,13 +687,12 @@ final class DuckDBCore {
         }
     }
 
-    private static final byte[] ARROW_ROWS_NAME = "__jdbc_result_rows".getBytes(UTF_8);
-
     /**
-     * Exports the rows of the result that are not read yet as an Arrow stream of record batches of at most
-     * batchSize rows, returns the address of the ArrowArrayStream. The rows are moved into the stream, a result that is
-     * streamed is read into the memory first. The rows are bound to a statement (SELECT * FROM the rows) that runs on
-     * a connection of its own, so that the connection of the result stays usable while the stream is open.
+     * Exports the rows of the result that are not read yet as an Arrow stream of record batches of batchSize rows (the
+     * last batch can be smaller), returns the address of the ArrowArrayStream. The rows are moved into the stream:
+     * the chunks that are fetched already are converted as they are, and a result that is streamed is read when the
+     * stream is read. The rows are scanned by a statement that runs on a connection of its own, so that the
+     * connection of the result stays usable while the stream is open.
      */
     static long exportArrow(ResultRef ref, DuckDBConnection connection, long batchSize) throws SQLException {
         if (ref == null || ref.schema == null) {
@@ -703,69 +702,36 @@ final class DuckDBCore {
             throw invalid("Arrow batch size must be greater than 0");
         }
         connection.queryGate.acquireUninterruptibly();
-        ByteBuffer collection = null;
+        long source = 0;
         ByteBuffer helper = null;
         ByteBuffer statement = null;
         try {
             ByteBuffer connHandle = conn(connection.connRef);
-            ByteBuffer factory = duckdb_v2_connection_get_factory(connHandle);
             if (ref.currentChunk != null) {
                 duckdb_destroy_data_chunk(ref.currentChunk);
                 ref.currentChunk = null;
             }
-            int columnCount = ref.names.length;
-            ByteBuffer[] types = new ByteBuffer[columnCount];
-            byte[][] names = new byte[columnCount][];
-            for (int i = 0; i < columnCount; i++) {
-                types[i] = duckdb_v2_schema_get_field_type(ref.schema, i);
-                names[i] = ref.names[i].getBytes(UTF_8);
-            }
-            collection = duckdb_v2_column_data_collection_create(factory, types);
-            ByteBuffer appendState = duckdb_v2_column_data_collection_append_state_create(collection);
-            try {
-                ByteBuffer chunk;
-                while ((chunk = ref.chunks.poll()) != null) {
-                    try {
-                        duckdb_v2_column_data_collection_append(collection, appendState, chunk);
-                    } finally {
-                        duckdb_destroy_data_chunk(chunk);
-                    }
-                }
-                if (ref.streamResult != null) {
-                    ByteBuffer result = ref.streamResult;
-                    ref.streamResult = null;
-                    try {
-                        while ((chunk = duckdb_v2_result_fetch_chunk(result)) != null) {
-                            try {
-                                duckdb_v2_column_data_collection_append(collection, appendState, chunk);
-                            } finally {
-                                duckdb_destroy_data_chunk(chunk);
-                            }
-                        }
-                    } finally {
-                        duckdb_v2_result_destroy(result);
-                    }
-                }
-            } finally {
-                duckdb_v2_column_data_collection_append_state_destroy(appendState);
-            }
+            source =
+                duckdb_v2_arrow_register_result(ref.schema, ref.chunks.toArray(new ByteBuffer[0]), ref.streamResult);
+            // the source owns the rows now
+            ref.chunks.clear();
+            ref.streamResult = null;
 
             helper = duckdb_v2_connection_create(connection.instanceRef.instance());
             DuckDBInstances.copySessionSettings(connHandle, helper);
-            statement = parseSingleStatement(helper, "SELECT * FROM " + new String(ARROW_ROWS_NAME, UTF_8));
-            duckdb_v2_statement_add_collection(statement, ARROW_ROWS_NAME, collection, names);
-            long address = duckdb_v2_arrow_export_stream(connHandle, helper, statement, collection, batchSize);
+            statement = parseSingleStatement(helper, "SELECT * FROM __jdbc_arrow_result_scan(" + source + ")");
+            long address = duckdb_v2_arrow_export_stream(connHandle, helper, statement, source, batchSize);
             // the stream owns them now
             statement = null;
-            collection = null;
+            source = 0;
             helper = null;
             return address;
         } finally {
             if (statement != null) {
                 duckdb_v2_sql_statement_destroy(statement);
             }
-            if (collection != null) {
-                duckdb_v2_column_data_collection_destroy(collection);
+            if (source != 0) {
+                duckdb_v2_arrow_release_result(source);
             }
             if (helper != null) {
                 duckdb_v2_connection_destroy(helper);

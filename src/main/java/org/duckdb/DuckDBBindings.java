@@ -619,13 +619,23 @@ public class DuckDBBindings {
 
     // Arrow export
 
-    // Executes the statement (that reads the collection) on the helper connection with the Arrow result format and
-    // returns the address of the ArrowArrayStream. The stream owns the helper connection, the statement and the
-    // collection (the stream is released by its consumer), conn is the connection that the stream is closed with.
-    static native long duckdb_v2_arrow_export_stream(ByteBuffer conn, ByteBuffer helper, ByteBuffer statement,
-                                                     ByteBuffer collection, long batch_size) throws SQLException;
+    // Registers the rows of a result that are not read yet as a source for the Arrow export: the chunks that are
+    // fetched already and the result (can be null) that the next chunks are fetched from. Returns the id of the
+    // source, that owns the chunks and the result. The schema is borrowed.
+    static native long duckdb_v2_arrow_register_result(ByteBuffer schema, ByteBuffer[] chunks, ByteBuffer result)
+        throws SQLException;
 
-    // registers the table function that scans the registered Arrow streams
+    // releases the registered rows of a result, if they are not owned by an exported stream
+    static native void duckdb_v2_arrow_release_result(long id);
+
+    // Executes the statement (that scans the registered rows of a result) on the helper connection with the Arrow
+    // result format and returns the address of the ArrowArrayStream. The stream owns the helper connection, the
+    // statement and the rows (the stream is released by its consumer), conn is the connection that the stream is
+    // closed with.
+    static native long duckdb_v2_arrow_export_stream(ByteBuffer conn, ByteBuffer helper, ByteBuffer statement,
+                                                     long source_id, long batch_size) throws SQLException;
+
+    // registers the table functions that scan the registered Arrow streams and the rows of the exported results
     static native void duckdb_v2_arrow_register_scan_function(ByteBuffer conn) throws SQLException;
 
     // moves the stream (the address of an ArrowArrayStream) out of its struct and registers it, returns its id

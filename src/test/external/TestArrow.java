@@ -14,6 +14,10 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.apache.arrow.c.ArrowArrayStream;
 import org.apache.arrow.c.Data;
 import org.apache.arrow.memory.BufferAllocator;
@@ -657,13 +661,7 @@ public class TestArrow {
                     sum += vec.get(i);
                 }
             }
-            // batches are filled by the threads of the query, so they can be smaller than the batch size
-            int rows = 0;
-            for (int size : batchSizes) {
-                assertTrue(size > 0 && size <= 4096, "batch size: " + size);
-                rows += size;
-            }
-            assertEquals(rows, 10000);
+            assertListsEqual(batchSizes, asList(4096, 4096, 1808));
             assertEquals(sum, 9999L * 10000L / 2);
         }
     }
@@ -693,7 +691,69 @@ public class TestArrow {
             }
             assertEquals(count, 100000L);
             assertEquals(sum, 99999L * 100000L / 2);
-            assertTrue(batches >= 10);
+            assertEquals(batches, 10);
+        }
+    }
+
+    // A result that is streamed is read when the Arrow stream is read: the result has too many rows to be read into
+    // the memory before the first batch is returned
+    public static void test_arrow_export_streaming_result_not_buffered() throws Exception {
+        Properties config = new Properties();
+        config.put(JDBC_STREAM_RESULTS, true);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (BufferAllocator allocator = new RootAllocator();
+             Connection conn = DriverManager.getConnection(JDBC_URL, config); Statement stmt = conn.createStatement();
+             DuckDBResultSet rs =
+                 stmt.executeQuery("SELECT i FROM range(0, 100000000000) t(i)").unwrap(DuckDBResultSet.class)) {
+            Future<Long> rows = executor.submit(() -> {
+                long expected = 0;
+                try (ArrowReader reader = (ArrowReader) rs.arrowExportStream(allocator, 4096)) {
+                    VectorSchemaRoot root = reader.getVectorSchemaRoot();
+                    for (int batch = 0; batch < 100; batch++) {
+                        assertTrue(reader.loadNextBatch());
+                        assertEquals(root.getRowCount(), 4096);
+                        BigIntVector vec = (BigIntVector) root.getVector("i");
+                        for (int i = 0; i < root.getRowCount(); i++) {
+                            assertEquals(vec.get(i), expected++);
+                        }
+                    }
+                }
+                return expected;
+            });
+            assertEquals(rows.get(120, TimeUnit.SECONDS), 409600L);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    // The rows that are read from the result set are not exported
+    public static void test_arrow_export_partially_read_result() throws Exception {
+        for (boolean streaming : new boolean[] {false, true}) {
+            Properties config = new Properties();
+            config.put(JDBC_STREAM_RESULTS, streaming);
+            try (BufferAllocator allocator = new RootAllocator();
+                 Connection conn = DriverManager.getConnection(JDBC_URL, config);
+                 Statement stmt = conn.createStatement();
+                 DuckDBResultSet rs =
+                     stmt.executeQuery("SELECT i FROM range(0, 20000) t(i) ORDER BY i").unwrap(DuckDBResultSet.class)) {
+                // the first chunk of the result is being read
+                assertTrue(rs.next());
+                assertEquals(rs.getLong(1), 0L);
+                try (ArrowReader reader = (ArrowReader) rs.arrowExportStream(allocator, 5000)) {
+                    VectorSchemaRoot root = reader.getVectorSchemaRoot();
+                    List<Integer> batchSizes = new ArrayList<>();
+                    long expected = 2048;
+                    while (reader.loadNextBatch()) {
+                        batchSizes.add(root.getRowCount());
+                        BigIntVector vec = (BigIntVector) root.getVector("i");
+                        for (int i = 0; i < root.getRowCount(); i++) {
+                            assertEquals(vec.get(i), expected++);
+                        }
+                    }
+                    assertEquals(expected, 20000L);
+                    assertListsEqual(batchSizes, asList(5000, 5000, 5000, 2952));
+                }
+            }
         }
     }
 
