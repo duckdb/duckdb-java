@@ -74,6 +74,8 @@
 
 #include "src/common/optional_idx.cpp"
 
+#include "src/common/partition_selection.cpp"
+
 #include "src/common/path.cpp"
 
 #include "src/common/pipe_file_system.cpp"

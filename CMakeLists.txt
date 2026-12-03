@@ -237,6 +237,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/src/main/extension/linked_extension_registry.cpp
   src/duckdb/src/main/http/http_client_httplib.cpp
   src/duckdb/src/optimizer/matcher/expression_matcher.cpp
+  src/duckdb/src/storage/block_allocator/block_allocator.cpp
   src/duckdb/third_party/brotli/common/constants.cpp
   src/duckdb/third_party/brotli/common/context.cpp
   src/duckdb/third_party/brotli/common/dictionary.cpp
@@ -461,6 +462,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/ub_src_main_settings.cpp
   src/duckdb/ub_src_optimizer.cpp
   src/duckdb/ub_src_optimizer_compressed_materialization.cpp
+  src/duckdb/ub_src_optimizer_duplicate_eliminated_domain.cpp
   src/duckdb/ub_src_optimizer_join_order.cpp
   src/duckdb/ub_src_optimizer_pullup.cpp
   src/duckdb/ub_src_optimizer_pushdown.cpp

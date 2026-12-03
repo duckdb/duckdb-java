@@ -24,6 +24,8 @@
 
 #include "src/function/table/repeat_row.cpp"
 
+#include "src/function/table/simple_table_function.cpp"
+
 #include "src/function/table/sniff_csv.cpp"
 
 #include "src/function/table/summary.cpp"
