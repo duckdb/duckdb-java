@@ -2,8 +2,6 @@
 
 #include "src/storage/block.cpp"
 
-#include "src/storage/block_allocator.cpp"
-
 #include "src/storage/buffer_manager.cpp"
 
 #include "src/storage/checkpoint_manager.cpp"

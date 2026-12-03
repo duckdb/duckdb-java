@@ -14,6 +14,8 @@
 
 #include "src/common/vector/sequence_vector.cpp"
 
+#include "src/common/vector/shared_child_vector.cpp"
+
 #include "src/common/vector/shredded_vector.cpp"
 
 #include "src/common/vector/string_vector.cpp"

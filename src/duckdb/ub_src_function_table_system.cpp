@@ -38,6 +38,8 @@
 
 #include "src/function/table/system/duckdb_log_contexts.cpp"
 
+#include "src/function/table/system/duckdb_log_types.cpp"
+
 #include "src/function/table/system/duckdb_memory.cpp"
 
 #include "src/function/table/system/duckdb_metrics.cpp"
