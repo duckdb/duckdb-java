@@ -30,6 +30,8 @@
 
 #include "src/optimizer/cse_optimizer.cpp"
 
+#include "src/optimizer/cte_definition_scope.cpp"
+
 #include "src/optimizer/cte_filter_helpers.cpp"
 
 #include "src/optimizer/cte_inlining.cpp"
@@ -43,8 +45,6 @@
 #include "src/optimizer/deliminator.cpp"
 
 #include "src/optimizer/disjunctive_join_rewriter.cpp"
-
-#include "src/optimizer/distinctness.cpp"
 
 #include "src/optimizer/empty_result_pullup.cpp"
 
@@ -103,6 +103,10 @@
 #include "src/optimizer/recursive_join_planning.cpp"
 
 #include "src/optimizer/regex_range_filter.cpp"
+
+#include "src/optimizer/relation_properties.cpp"
+
+#include "src/optimizer/relation_properties_aliases.cpp"
 
 #include "src/optimizer/remote_pushdown_optimizer.cpp"
 
