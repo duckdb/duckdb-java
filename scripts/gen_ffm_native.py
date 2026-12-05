@@ -11,8 +11,8 @@ import re
 import sys
 
 HEADER = 'src/duckdb/src/include/duckdb_v2.h'
-JAVA22_DIR = 'src/main/java22/org/duckdb'
-OUT = JAVA22_DIR + '/Capi.java'
+JAVA_FFM_DIR = 'src/main/java22/org/duckdb'
+OUT = JAVA_FFM_DIR + '/Capi.java'
 
 header = open(HEADER).read()
 
@@ -65,7 +65,7 @@ for m in re.finditer(r'^DUCKDB_C_API\s+([\w ]+?\*?)\s*(duckdb_v2_[a-z0-9_]+)\(([
 
 # the functions that are used
 used = set()
-for f in glob.glob(JAVA22_DIR + '/*.java'):
+for f in glob.glob(JAVA_FFM_DIR + '/*.java'):
     if f == OUT:
         continue
     used |= set(re.findall(r'\bCapi\.(duckdb_v2_[a-z0-9_]+)\(', open(f).read()))

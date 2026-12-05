@@ -1,6 +1,13 @@
 It's required to have a JDK installed to build.
 Make sure the `JAVA_HOME` environment variable is set.
 
+Two JDKs are used by the build, they can be the same one:
+
+- `JAVA_JNI` (JDK 8 or later) compiles the driver, the JNI bindings and the tests. It is the JDK in the
+  `JAVA_JNI_HOME` environment variable, otherwise the JDK that CMake detects (`JAVA_HOME`).
+- `JAVA_FFM` (JDK 22 or later) compiles the FFM bindings. It is the JDK in the `JAVA_FFM_HOME` environment variable,
+  otherwise `JAVA_JNI`. The build fails to configure when neither of them is JDK 22 or later.
+
 
 ### Development
 
@@ -35,12 +42,13 @@ JFR memory monitoring usage: [JFR.md](JFR.md)
 
 ### Java 22+ (Foreign Function and Memory API)
 
-The jars are multi-release jars. On Java 22 and later the driver calls the C API of the native library directly with
-the Foreign Function and Memory API (`java.lang.foreign`), without JNI. Older JDKs use the JNI bindings.
+The jars are multi-release jars. On Java 22 and later the driver can call the C API of the native library directly
+with the Foreign Function and Memory API (`java.lang.foreign`), without JNI. Older JDKs use the JNI bindings.
 
-The classes for Java 22+ are in `src/main/java22`. They are compiled with the JDK that builds the driver if it is 22 or
-later, otherwise with the JDK in the `JAVA22_HOME` environment variable. If there is no such JDK, the jars are built
-without them and always use JNI.
+The classes for Java 22+ are in `src/main/java22`. They are compiled with `JAVA_FFM` (see above), target the release
+of that JDK and are packed as `META-INF/versions/<release>`: a driver built with `JAVA_FFM_HOME` set to JDK 25 uses FFM
+on Java 25 and later and JNI on older JDKs. `duckdb_jdbc_nolib.jar` has no such classes and always uses JNI,
+`duckdb_jdbc_nolib_mr.jar` and `duckdb_jdbc.jar` have them.
 
 To avoid the warning of the JDK about native access, run with `--enable-native-access=ALL-UNNAMED`
 (or `--enable-native-access=duckdb.jdbc` on the module path).

@@ -1,5 +1,21 @@
 # Java and JNI
 
+# Two JDKs are used by the build:
+# - JAVA_JNI: JDK 8+, it compiles the driver, the JNI bindings and the tests, and it has the JNI headers of the native
+#   library. It is the JDK of the JAVA_JNI_HOME environment variable, otherwise the JDK that CMake detects (JAVA_HOME).
+# - JAVA_FFM: JDK 22+, it compiles the FFM bindings. It is the JDK of the JAVA_FFM_HOME environment variable,
+#   otherwise JAVA_JNI, that must be JDK 22+ in this case.
+
+if(NOT "$ENV{JAVA_JNI_HOME}" STREQUAL "")
+  # JAVA_HOME is the variable that the Java and JNI modules of CMake read
+  file(TO_CMAKE_PATH "$ENV{JAVA_JNI_HOME}" JAVA_HOME)
+  if(NOT IS_DIRECTORY "${JAVA_HOME}")
+    message(FATAL_ERROR "JAVA_JNI_HOME is not a directory: ${JAVA_HOME}")
+  endif()
+  # the compiler of the Java language of the project is detected with the environment variable
+  set(ENV{JAVA_HOME} "${JAVA_HOME}")
+endif()
+
 find_package(Java 1.8)
 
 set(JAVA_AWT_LIBRARY NotNeeded)
@@ -19,8 +35,16 @@ if(NOT JNI_FOUND OR NOT Java_FOUND)
   message(FATAL_ERROR "No compatible Java/JNI found")
 endif()
 
-if(NOT(Java_VERSION_MAJOR STREQUAL "1" AND Java_VERSION_MINOR STREQUAL "8"))
-  message(WARNING "JDK ${Java_VERSION} is used to compile the Java part of the driver, resulting binaries will NOT be compatible with JDK 8.")
+set(JAVAC_JNI ${Java_JAVAC_EXECUTABLE})
+set(JAR_JNI ${Java_JAR_EXECUTABLE})
+if(Java_VERSION_MAJOR STREQUAL "1")
+  set(JAVA_JNI_RELEASE ${Java_VERSION_MINOR})
+else()
+  set(JAVA_JNI_RELEASE ${Java_VERSION_MAJOR})
+endif()
+
+if(NOT JAVA_JNI_RELEASE EQUAL 8)
+  message(WARNING "JDK ${Java_VERSION} is used as JAVA_JNI to compile the driver, resulting binaries will NOT be compatible with JDK 8.")
 endif()
 
 include(UseJava)
@@ -628,50 +652,60 @@ endif()
 
 # Java compilation
 
-file(GLOB_RECURSE JAVA_SRC_FILES src/main/java/org/duckdb/*.java)
+# The driver, the JNI bindings and the tests are compiled with JAVA_JNI (add_jar uses the JDK that CMake has detected)
+
+file(GLOB_RECURSE JAVA_JNI_SRC_FILES src/main/java/org/duckdb/*.java)
 file(GLOB_RECURSE JAVA_TEST_FILES src/test/java/org/duckdb/*.java)
 set(CMAKE_JAVA_COMPILE_FLAGS -encoding utf-8 -g -Xlint:all)
+message(STATUS "Driver and JNI bindings are compiled with ${JAVAC_JNI} (JDK ${JAVA_JNI_RELEASE})")
 
-add_jar(duckdb_jdbc_nolib ${JAVA_SRC_FILES} META-INF/services/java.sql.Driver
+add_jar(duckdb_jdbc_nolib ${JAVA_JNI_SRC_FILES} META-INF/services/java.sql.Driver
         META-INF/native-image/org.duckdb/duckdb_jdbc/reachability-metadata.json
         MANIFEST META-INF/MANIFEST.MF
         GENERATE_NATIVE_HEADERS duckdb-native)
 add_jar(duckdb_jdbc_tests ${JAVA_TEST_FILES} INCLUDE_JARS duckdb_jdbc_nolib)
 
 # Java 22+ implementation of the bindings: the C API of the native library is called directly with the Foreign
-# Function and Memory API, without JNI. The classes are packed into the multi-release jars (META-INF/versions/22),
-# they are compiled with JDK 22+ (the JDK of the build or the one of JAVA22_HOME), the rest of the driver is compiled
-# for the oldest JDK. The jars have no such classes if there is no JDK 22+.
+# Function and Memory API, without JNI. The classes are compiled with JAVA_FFM for the release of that JDK and are
+# packed into the multi-release jars as META-INF/versions/<release>, so they are used on that JDK and later ones,
+# older JDKs use JNI.
 
-file(GLOB_RECURSE JAVA22_SRC_FILES src/main/java22/org/duckdb/*.java)
-set(JAVAC22 "")
-if(Java_VERSION_MAJOR GREATER_EQUAL 22)
-  set(JAVAC22 ${Java_JAVAC_EXECUTABLE})
-  set(JAVA22_RELEASE ${Java_VERSION_MAJOR})
-elseif(DEFINED ENV{JAVA22_HOME})
-  set(JAVAC22 "$ENV{JAVA22_HOME}/bin/javac${CMAKE_EXECUTABLE_SUFFIX}")
-  set(JAVA22_RELEASE 22)
-  set(JAR22 "$ENV{JAVA22_HOME}/bin/jar${CMAKE_EXECUTABLE_SUFFIX}")
-endif()
-if(NOT JAR22)
-  set(JAR22 ${Java_JAR_EXECUTABLE})
-endif()
-if(JAVAC22 AND JAVA22_SRC_FILES AND EXISTS "${JAVAC22}")
-  message(STATUS "Java 22 bindings are compiled with ${JAVAC22}")
-  add_custom_command(
-    OUTPUT java22/classes.stamp
-    DEPENDS duckdb_jdbc_nolib ${JAVA22_SRC_FILES}
-    COMMAND ${CMAKE_COMMAND} -E remove_directory java22/classes
-    COMMAND ${CMAKE_COMMAND} -E make_directory java22/classes
-    COMMAND ${JAVAC22} --release ${JAVA22_RELEASE} -encoding utf-8 -g -Xlint:-restricted,-try -cp duckdb_jdbc_nolib.jar -d java22/classes
-            ${JAVA22_SRC_FILES}
-    COMMAND ${CMAKE_COMMAND} -E touch java22/classes.stamp)
-  add_custom_target(duckdb_jdbc_java22 DEPENDS java22/classes.stamp)
-  set(JAVA22_ENABLED TRUE)
+file(GLOB_RECURSE JAVA_FFM_SRC_FILES src/main/java22/org/duckdb/*.java)
+if(NOT "$ENV{JAVA_FFM_HOME}" STREQUAL "")
+  file(TO_CMAKE_PATH "$ENV{JAVA_FFM_HOME}" JAVA_FFM_HOME)
+  set(JAVAC_FFM "${JAVA_FFM_HOME}/bin/javac${CMAKE_EXECUTABLE_SUFFIX}")
+  set(JAR_FFM "${JAVA_FFM_HOME}/bin/jar${CMAKE_EXECUTABLE_SUFFIX}")
+  if(NOT EXISTS "${JAVAC_FFM}")
+    message(FATAL_ERROR "JAVA_FFM_HOME has no Java compiler: ${JAVAC_FFM}")
+  endif()
+  # javac prints its version as "javac 25.0.1", JDK 8 prints "javac 1.8.0_472" to stderr
+  execute_process(COMMAND ${JAVAC_FFM} -version OUTPUT_VARIABLE JAVAC_FFM_VERSION ERROR_VARIABLE JAVAC_FFM_VERSION)
+  if(NOT JAVAC_FFM_VERSION MATCHES "javac ([0-9]+)")
+    message(FATAL_ERROR "Cannot detect the version of the JDK of JAVA_FFM_HOME: ${JAVAC_FFM}")
+  endif()
+  set(JAVA_FFM_RELEASE ${CMAKE_MATCH_1})
+  if(JAVA_FFM_RELEASE LESS 22)
+    message(FATAL_ERROR "JDK 22 or later is required to compile the FFM bindings, JAVA_FFM_HOME is JDK ${JAVA_FFM_RELEASE}: ${JAVA_FFM_HOME}")
+  endif()
 else()
-  message(STATUS "No JDK 22+ is found (set JAVA22_HOME), the jars will have no Java 22 bindings")
-  set(JAVA22_ENABLED FALSE)
+  set(JAVAC_FFM ${JAVAC_JNI})
+  set(JAR_FFM ${JAR_JNI})
+  set(JAVA_FFM_RELEASE ${JAVA_JNI_RELEASE})
+  if(JAVA_FFM_RELEASE LESS 22)
+    message(FATAL_ERROR "JDK 22 or later is required to compile the FFM bindings, JAVA_JNI is JDK ${JAVA_JNI_RELEASE} (${JAVAC_JNI}): set JAVA_FFM_HOME to JDK 22+")
+  endif()
 endif()
+message(STATUS "FFM bindings are compiled with ${JAVAC_FFM} for release ${JAVA_FFM_RELEASE}")
+
+add_custom_command(
+  OUTPUT java_ffm/classes.stamp
+  DEPENDS duckdb_jdbc_nolib ${JAVA_FFM_SRC_FILES}
+  COMMAND ${CMAKE_COMMAND} -E remove_directory java_ffm/classes
+  COMMAND ${CMAKE_COMMAND} -E make_directory java_ffm/classes
+  COMMAND ${JAVAC_FFM} --release ${JAVA_FFM_RELEASE} -encoding utf-8 -g -Xlint:-restricted,-try -cp duckdb_jdbc_nolib.jar -d java_ffm/classes
+          ${JAVA_FFM_SRC_FILES}
+  COMMAND ${CMAKE_COMMAND} -E touch java_ffm/classes.stamp)
+add_custom_target(duckdb_jdbc_java_ffm DEPENDS java_ffm/classes.stamp)
 
 
 # main shared lib compilation
@@ -796,29 +830,22 @@ set_target_properties(duckdb_java PROPERTIES PREFIX "lib")
 
 # JAR packing
 
-if(JAVA22_ENABLED)
-  add_custom_command(
-    OUTPUT dummy_jdbc_target
-    DEPENDS duckdb_java duckdb_jdbc_nolib duckdb_jdbc_tests duckdb_jdbc_java22
-    COMMAND ${CMAKE_COMMAND} -E copy
-            duckdb_jdbc_nolib.jar
-            duckdb_jdbc_nolib_mr.jar
-    COMMAND ${JAR22} uf duckdb_jdbc_nolib_mr.jar --release 22 -C java22/classes .
-    COMMAND ${CMAKE_COMMAND} -E copy
-            duckdb_jdbc_nolib_mr.jar
-            duckdb_jdbc.jar
-    COMMAND ${Java_JAR_EXECUTABLE} uf duckdb_jdbc.jar -C
-            $<TARGET_FILE_DIR:duckdb_java> $<TARGET_FILE_NAME:duckdb_java>)
-else()
-  add_custom_command(
-    OUTPUT dummy_jdbc_target
-    DEPENDS duckdb_java duckdb_jdbc_nolib duckdb_jdbc_tests
-    COMMAND ${CMAKE_COMMAND} -E copy
-            duckdb_jdbc_nolib.jar
-            duckdb_jdbc.jar
-    COMMAND ${Java_JAR_EXECUTABLE} uf duckdb_jdbc.jar -C
-            $<TARGET_FILE_DIR:duckdb_java> $<TARGET_FILE_NAME:duckdb_java>)
-endif()
+# duckdb_jdbc_nolib.jar: the driver with the JNI bindings only
+# duckdb_jdbc_nolib_mr.jar: the same with the FFM bindings added as the classes of the release of JAVA_FFM
+# duckdb_jdbc.jar: the same with the native library added
+
+add_custom_command(
+  OUTPUT dummy_jdbc_target
+  DEPENDS duckdb_java duckdb_jdbc_nolib duckdb_jdbc_tests duckdb_jdbc_java_ffm
+  COMMAND ${CMAKE_COMMAND} -E copy
+          duckdb_jdbc_nolib.jar
+          duckdb_jdbc_nolib_mr.jar
+  COMMAND ${JAR_FFM} uf duckdb_jdbc_nolib_mr.jar --release ${JAVA_FFM_RELEASE} -C java_ffm/classes .
+  COMMAND ${CMAKE_COMMAND} -E copy
+          duckdb_jdbc_nolib_mr.jar
+          duckdb_jdbc.jar
+  COMMAND ${JAR_JNI} uf duckdb_jdbc.jar -C
+          $<TARGET_FILE_DIR:duckdb_java> $<TARGET_FILE_NAME:duckdb_java>)
 
 add_custom_target(jdbc ALL DEPENDS dummy_jdbc_target)
 

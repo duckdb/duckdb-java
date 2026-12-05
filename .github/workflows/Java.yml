@@ -241,10 +241,10 @@ jobs:
           sudo apt-get install -y ninja-build
           make release GEN=ninja
 
-      - name: Check Java 22 classes
+      - name: Check Java 25 FFM classes
         if: ${{ inputs.skip_tests != 'true' }}
         run: |
-          unzip -l build/release/duckdb_jdbc.jar | grep -q 'META-INF/versions/22/org/duckdb/Ffm.class'
+          unzip -l build/release/duckdb_jdbc.jar | grep -q 'META-INF/versions/25/org/duckdb/Ffm.class'
 
       - name: Java Tests (FFM)
         if: ${{ inputs.skip_tests != 'true' }}
