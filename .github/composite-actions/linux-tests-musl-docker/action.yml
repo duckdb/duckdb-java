@@ -1,5 +1,7 @@
 name: 'Linux Tests Musl Docker'
-description: 'Linux test run with musl libc in Docker'
+description: >-
+  Linux test run with musl libc in Docker. The JDK of the JAVA_JNI_HOME environment variable
+  (see setup-jdk-corretto, the JDK for Alpine Linux) is mounted into the container and runs the tests.
 inputs:
   docker_image:
     description: 'Docker image name'
@@ -12,12 +14,13 @@ runs:
     - name: Tests Musl Docker
       shell: bash
       run: |
+        : "${JAVA_JNI_HOME:?JAVA_JNI_HOME is not set}"
         python ./scripts/retry.py --timeout 1m -- \
           docker pull ${{ inputs.docker_image }}
         docker run                                 \
           -v.:/duckdb                              \
+          -v "${JAVA_JNI_HOME}:/jdk-jni"           \
           -e GEN=ninja                             \
-          -e JAVA_HOME=/usr/lib/jvm/java-8-openjdk \
           ${{ inputs.docker_image }}               \
           sh -c "
             set -e
@@ -27,7 +30,9 @@ runs:
               cmake        \
               g++          \
               make         \
-              openjdk8-jdk \
               samurai
+            export PATH=/jdk-jni/bin:\$PATH
+            which java
+            java -version
             make -C /duckdb test || true
           "

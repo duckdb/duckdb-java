@@ -72,6 +72,20 @@ jobs:
           path: ${{ github.workspace }}/ccache
           key: ${{ steps.cache_key.outputs.value }}
 
+      - name: Setup JDK 8 (JNI)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: x64-linux
+
+      - name: Setup JDK 25 (FFM)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: x64-linux
+
       - name: Build
         uses: ./.github/composite-actions/linux-build-docker
         with:
@@ -93,6 +107,9 @@ jobs:
 
       - name: Check Module Name
         run: |
+          export PATH="${JAVA_FFM_HOME}/bin:${PATH}"
+          which java
+          java -version
           java \
             --module-path ./build/release/duckdb_jdbc.jar \
             -d duckdb.jdbc
@@ -102,6 +119,14 @@ jobs:
         uses: ./.github/composite-actions/linux-tests-docker
         with:
           docker_image: '${{ env.MANYLINUX_IMAGE }}'
+
+      - name: Setup JDK 27 (latest)
+        if: ${{ inputs.skip_tests != 'true' }}
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '27'
+          env_name: JAVA_LATEST_HOME
+          arch: x64-linux
 
       - name: JDBC Tests
         if: ${{ inputs.skip_tests != 'true' }}
@@ -137,6 +162,22 @@ jobs:
           path: ${{ github.workspace }}/ccache
           key: ${{ steps.cache_key.outputs.value }}
 
+      - name: Setup JDK 8 (JNI)
+        if: ${{ inputs.skip_tests != 'true' }}
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: x64-linux
+
+      - name: Setup JDK 25 (FFM)
+        if: ${{ inputs.skip_tests != 'true' }}
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: x64-linux
+
       - name: Build
         if: ${{ inputs.skip_tests != 'true' }}
         uses: ./.github/composite-actions/linux-build-docker
@@ -163,15 +204,17 @@ jobs:
         run: |
           docker run                                           \
           -v.:/duckdb                                          \
-          -e JAVA_HOME=/usr/lib/jvm/java-1.8.0-openjdk         \
+          -v "${JAVA_JNI_HOME}:/jdk-jni"                       \
+          -e JAVA_HOME=/jdk-jni                                \
           -e DUCKDB_JAR=/duckdb/build/release/duckdb_jdbc.jar  \
           -e PLATFORM_TCK_DIR=/duckdb/platform-tck             \
           ${{ env.MANYLINUX_IMAGE }}                           \
           bash -c "
             set -e
             cat /etc/os-release
-            dnf install -y \
-              java-1.8.0-openjdk-devel
+            export PATH=/jdk-jni/bin:\$PATH
+            which java
+            java -version
             make -C /duckdb/jdbc_compatibility_test_suite_runner test
           "
 
@@ -200,6 +243,22 @@ jobs:
           path: ${{ github.workspace }}/ccache
           key: ${{ steps.cache_key.outputs.value }}
 
+      - name: Setup JDK 8 (JNI)
+        if: ${{ inputs.skip_tests != 'true' }}
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: x64-linux
+
+      - name: Setup JDK 25 (FFM)
+        if: ${{ inputs.skip_tests != 'true' }}
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: x64-linux
+
       - name: Build
         if: ${{ inputs.skip_tests != 'true' }}
         uses: ./.github/composite-actions/linux-build-docker
@@ -216,6 +275,8 @@ jobs:
       - name: Native Image Hello World
         if: ${{ inputs.skip_tests != 'true' }}
         run: |
+          which java
+          java -version
           java ${{ github.workspace }}/src/test/external/RunGraalNativeImage.java \
             ${{ github.workspace }}/src/test/external/graal
 
@@ -229,11 +290,19 @@ jobs:
           fetch-depth: 0
           ref: ${{ inputs.git_ref }}
 
-      - name: Setup JDK
-        uses: actions/setup-java@v6
+      - name: Setup JDK 8 (JNI)
+        uses: ./.github/composite-actions/setup-jdk-corretto
         with:
-          distribution: corretto
-          java-version: '25'
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: x64-linux
+
+      - name: Setup JDK 25 (FFM)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: x64-linux
 
       - name: Build
         if: ${{ inputs.skip_tests != 'true' }}
@@ -249,6 +318,8 @@ jobs:
       - name: Java Tests (FFM)
         if: ${{ inputs.skip_tests != 'true' }}
         run: |
+          export PATH="${JAVA_FFM_HOME}/bin:${PATH}"
+          which java
           java -version
           java --enable-native-access=ALL-UNNAMED -cp build/release/duckdb_jdbc.jar:build/release/duckdb_jdbc_tests.jar \
             org.duckdb.TestDuckDBJDBC
@@ -295,11 +366,26 @@ jobs:
           path: ${{ github.workspace }}/ccache
           key: ${{ steps.cache_key.outputs.value }}
 
-      - name: Setup JDK
-        uses: actions/setup-java@v6
+      - name: Setup JDK 8 (JNI)
+        uses: ./.github/composite-actions/setup-jdk-corretto
         with:
-          distribution: corretto
-          java-version: '17'
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: x64-linux
+
+      - name: Setup JDK 25 (FFM)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: x64-linux
+
+      - name: Setup JDK 17 (Spark)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '17'
+          env_name: JAVA_HOME
+          arch: x64-linux
 
       - name: Build
         if: ${{ inputs.skip_tests != 'true' }}
@@ -344,6 +430,8 @@ jobs:
           mv mc.linux-amd64.RELEASE.2025-08-13T08-35-41Z mc
           chmod +x mc
           ./mc --version
+          export PATH="${JAVA_HOME}/bin:${PATH}"
+          which java
           java -version
           java ${{ github.workspace }}/src/test/external/SetupMinio.java
 
@@ -354,6 +442,8 @@ jobs:
           cat ${{ env.SESSION_INIT_SQL_FILE }}
           python ../scripts/retry.py --timeout 1m -- \
             wget -nv https://github.com/pgjdbc/pgjdbc/releases/download/REL42.7.7/postgresql-42.7.7.jar
+          export PATH="${JAVA_HOME}/bin:${PATH}"
+          which java
           java -version
           java -cp ${{ env.DUCKDB_JDBC_JAR }}:postgresql-42.7.7.jar ${{ github.workspace }}/src/test/external/SetupDuckLake.java
 
@@ -365,6 +455,8 @@ jobs:
             wget -nv https://blobs.duckdb.org/ci/spark-3.5.3-bin-hadoop3.tgz
           tar xf spark-3.5.3-bin-hadoop3.tgz
           cat spark-test.sql
+          export PATH="${JAVA_HOME}/bin:${PATH}"
+          which java
           java -version
           java ${{ github.workspace }}/src/test/external/RunSpark.java spark-test.sql
 
@@ -407,6 +499,20 @@ jobs:
           path: ${{ github.workspace }}/ccache
           key: ${{ steps.cache_key.outputs.value }}
 
+      - name: Setup JDK 8 (JNI)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: x64-linux
+
+      - name: Setup JDK 25 (FFM)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: x64-linux
+
       - name: Build (patched)
         if: ${{ inputs.skip_tests != 'true' }}
         run: |
@@ -425,6 +531,9 @@ jobs:
         env:
           LD_PRELOAD: "/usr/lib/x86_64-linux-gnu/libasan.so.8 /usr/lib/x86_64-linux-gnu/libstdc++.so.6"
         run: |
+          export PATH="${JAVA_JNI_HOME}/bin:${PATH}"
+          which java
+          LD_PRELOAD= java -version
           java \
             -cp ./build/sanitized/duckdb_jdbc_nolib.jar:./build/sanitized/duckdb_jdbc_tests.jar \
             org.duckdb.TestDuckDBJDBC \
@@ -448,6 +557,9 @@ jobs:
         env:
           LD_PRELOAD: "/usr/lib/x86_64-linux-gnu/libasan.so.8 /usr/lib/x86_64-linux-gnu/libstdc++.so.6"
         run: |
+          export PATH="${JAVA_JNI_HOME}/bin:${PATH}"
+          which java
+          LD_PRELOAD= java -version
           java \
             -cp ./build/sanitized/duckdb_jdbc_nolib.jar:./build/sanitized/duckdb_jdbc_tests.jar \
             org.duckdb.TestDuckDBJDBC \
@@ -498,6 +610,20 @@ jobs:
           path: ${{ github.workspace }}/ccache
           key: ${{ steps.cache_key.outputs.value }}
 
+      - name: Setup JDK 8 (JNI)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: x64-linux
+
+      - name: Setup JDK 25 (FFM)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: x64-linux
+
       - name: Build
         uses: ./.github/composite-actions/linux-build-docker
         with:
@@ -515,21 +641,25 @@ jobs:
             graphviz \
             leiningen
 
-      - name: Setup JDK
-        uses: actions/setup-java@v6
+      - name: Setup JDK 21 (Jepsen)
+        uses: ./.github/composite-actions/setup-jdk-corretto
         with:
-          distribution: corretto
-          java-version: '21'
+          version: '21'
+          env_name: JAVA_HOME
+          arch: x64-linux
 
       - name: Check JDK version
         run: |
+          export PATH="${JAVA_HOME}/bin:${PATH}"
           which java
           java -version
           echo $JAVA_HOME
-          $JAVA_HOME/bin/java -version
 
       - name: Install JAR
         run: |
+          export PATH="${JAVA_HOME}/bin:${PATH}"
+          which java
+          java -version
           mvn -B -ntp --version
           mvn -B -ntp install:install-file \
             -Dfile=${{ github.workspace }}/build/release/duckdb_jdbc.jar \
@@ -542,6 +672,9 @@ jobs:
         working-directory: jepsen
         run: |
           patch -p1 < ${{ github.workspace }}/data/jepsen/jepsen.patch
+          export PATH="${JAVA_HOME}/bin:${PATH}"
+          which java
+          java -version
           lein --version
           python ../scripts/retry.py --retries 1 --timeout 5m -- \
             lein run test \
@@ -594,6 +727,20 @@ jobs:
           path: ${{ github.workspace }}/ccache
           key: ${{ steps.cache_key.outputs.value }}
 
+      - name: Setup JDK 8 (JNI)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: aarch64-linux
+
+      - name: Setup JDK 25 (FFM)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: aarch64-linux
+
       - name: Build
         uses: ./.github/composite-actions/linux-build-docker
         with:
@@ -618,6 +765,14 @@ jobs:
         uses: ./.github/composite-actions/linux-tests-docker
         with:
           docker_image: '${{ env.MANYLINUX_IMAGE }}'
+
+      - name: Setup JDK 27 (latest)
+        if: ${{ inputs.skip_tests != 'true' }}
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '27'
+          env_name: JAVA_LATEST_HOME
+          arch: aarch64-linux
 
       - name: JDBC Tests
         if: ${{ inputs.skip_tests != 'true' }}
@@ -652,6 +807,20 @@ jobs:
         with:
           path: ${{ github.workspace }}/ccache
           key: ${{ steps.cache_key.outputs.value }}
+
+      - name: Setup JDK 8 (JNI)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: x64-alpine
+
+      - name: Setup JDK 25 (FFM)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: x64-alpine
 
       - name: Build
         uses: ./.github/composite-actions/linux-build-musl-docker
@@ -708,6 +877,20 @@ jobs:
           path: ${{ github.workspace }}/ccache
           key: ${{ steps.cache_key.outputs.value }}
 
+      - name: Setup JDK 8 (JNI)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: aarch64-alpine
+
+      - name: Setup JDK 25 (FFM)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: aarch64-alpine
+
       - name: Build
         uses: ./.github/composite-actions/linux-build-musl-docker
         with:
@@ -761,11 +944,19 @@ jobs:
             ccache \
             -y --force --no-progress
 
-      - name: Setup JDK 
-        uses: actions/setup-java@v6
+      - name: Setup JDK 8 (JNI)
+        uses: ./.github/composite-actions/setup-jdk-corretto
         with:
-          distribution: corretto
-          java-version: '8'
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: x64-windows
+
+      - name: Setup JDK 25 (FFM)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: x64-windows
 
       - name: Cache Key
         id: cache_key
@@ -809,6 +1000,8 @@ jobs:
         if: ${{ inputs.skip_tests != 'true' }}
         shell: bash
         run: |
+          export PATH="$(cygpath -u "${JAVA_JNI_HOME}")/bin:${PATH}"
+          which java
           java -version
           make test
 
@@ -840,11 +1033,19 @@ jobs:
             ccache \
             -y --force --no-progress
 
-      - name: Setup JDK 
-        uses: actions/setup-java@v6
+      - name: Setup JDK 8 (JNI)
+        uses: ./.github/composite-actions/setup-jdk-corretto
         with:
-          distribution: corretto
-          java-version: '8'
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: x64-windows
+
+      - name: Setup JDK 25 (FFM)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: x64-windows
 
       - name: Cache Key
         id: cache_key
@@ -888,6 +1089,8 @@ jobs:
         if: ${{ false && inputs.skip_tests != 'true' }}
         shell: bash
         run: |
+          export PATH="$(cygpath -u "${JAVA_JNI_HOME}")/bin:${PATH}"
+          which java
           java -version
           make test
 
@@ -931,11 +1134,19 @@ jobs:
             ccache \
             ninja
 
-      - name: Setup JDK
-        uses: actions/setup-java@v6
+      - name: Setup JDK 8 (JNI)
+        uses: ./.github/composite-actions/setup-jdk-corretto
         with:
-          distribution: corretto
-          java-version: '8'
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: aarch64-macos
+
+      - name: Setup JDK 25 (FFM)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: aarch64-macos
 
       - name: Build
         shell: bash
@@ -966,7 +1177,11 @@ jobs:
       - name: Java Tests
         if: ${{ inputs.skip_tests != 'true' }}
         shell: bash
-        run: make test
+        run: |
+          export PATH="${JAVA_JNI_HOME}/bin:${PATH}"
+          which java
+          java -version
+          make test
 
       - uses: actions/upload-artifact@v4
         with:
@@ -1008,12 +1223,19 @@ jobs:
             ccache \
             ninja
 
-      - name: Setup JDK
-        uses: actions/setup-java@v6
+      - name: Setup JDK 8 (JNI)
+        uses: ./.github/composite-actions/setup-jdk-corretto
         with:
-          distribution: corretto
-          java-version: '8'
-          architecture: x64
+          version: '8'
+          env_name: JAVA_JNI_HOME
+          arch: x64-macos
+
+      - name: Setup JDK 25 (FFM)
+        uses: ./.github/composite-actions/setup-jdk-corretto
+        with:
+          version: '25'
+          env_name: JAVA_FFM_HOME
+          arch: x64-macos
 
       - name: Build
         shell: bash
@@ -1045,7 +1267,11 @@ jobs:
         # disabled: no extensions available for macos_amd64
         if: ${{ inputs.skip_tests != 'true' && false }}
         shell: bash
-        run: make test
+        run: |
+          export PATH="${JAVA_JNI_HOME}/bin:${PATH}"
+          which java
+          java -version
+          make test
 
       - uses: actions/upload-artifact@v4
         with:

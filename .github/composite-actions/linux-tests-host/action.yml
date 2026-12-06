@@ -1,19 +1,18 @@
 name: 'Linux Tests Host'
-description: 'Linux test run in host OS'
+description: >-
+  Linux test run in host OS. The JDK of the JAVA_LATEST_HOME environment variable (see setup-jdk-corretto)
+  runs the tests.
 
 runs:
   using: "composite"
   steps:
-    - name: Setup JDK
-      uses: actions/setup-java@v6
-      with:
-        distribution: 'corretto'
-        java-version: '27'
-
     - name: Tests Host
       shell: bash
       run: |
+        : "${JAVA_LATEST_HOME:?JAVA_LATEST_HOME is not set}"
         cat /etc/os-release
+        export PATH="${JAVA_LATEST_HOME}/bin:${PATH}"
+        which java
         java -version
         java                                                \
           -cp ./build/release/duckdb_jdbc_tests.jar:./build/release/duckdb_jdbc.jar \
@@ -22,4 +21,8 @@ runs:
     - name: Arrow Tests Host
       shell: bash
       run: |
+        export JAVA_HOME="${JAVA_LATEST_HOME}"
+        export PATH="${JAVA_LATEST_HOME}/bin:${PATH}"
+        which java
+        java -version
         ./src/test/external/test_arrow.sh

@@ -1,5 +1,7 @@
 name: 'Linux Build Docker'
-description: 'Linux build in Docker'
+description: >-
+  Linux build in Docker. The JDKs of the JAVA_JNI_HOME and JAVA_FFM_HOME environment variables
+  (see setup-jdk-corretto) are mounted into the container.
 inputs:
   docker_image:
     description: 'Docker image name'
@@ -12,23 +14,29 @@ runs:
     - name: Build
       shell: bash
       run: |
+        : "${JAVA_JNI_HOME:?JAVA_JNI_HOME is not set}"
+        : "${JAVA_FFM_HOME:?JAVA_FFM_HOME is not set}"
         python ./scripts/retry.py --timeout 1m -- \
           docker pull ${{ inputs.docker_image }}
         docker run                                   \
         -v.:/duckdb                                  \
+        -v "${JAVA_JNI_HOME}:/jdk-jni"               \
+        -v "${JAVA_FFM_HOME}:/jdk-ffm"               \
         -e GEN=ninja                                 \
         -e CC='ccache gcc'                           \
         -e CXX='ccache g++'                          \
         -e CCACHE_DIR=/duckdb/ccache                 \
-        -e JAVA_HOME=/usr/lib/jvm/java-1.8.0-openjdk \
+        -e JAVA_JNI_HOME=/jdk-jni                    \
+        -e JAVA_FFM_HOME=/jdk-ffm                    \
         ${{ inputs.docker_image }}                   \
         bash -c "
           set -e
           cat /etc/os-release
+          /jdk-jni/bin/java -version
+          /jdk-ffm/bin/java -version
           python3 /duckdb/scripts/retry.py --timeout 2m -- \
             dnf install -y           \
             ccache                   \
-            java-1.8.0-openjdk-devel \
             ninja-build
           make -C /duckdb release
         "

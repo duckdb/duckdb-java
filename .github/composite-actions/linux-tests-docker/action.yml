@@ -1,5 +1,7 @@
 name: 'Linux Tests Docker'
-description: 'Linux test run in Docker'
+description: >-
+  Linux test run in Docker. The JDK of the JAVA_JNI_HOME environment variable (see setup-jdk-corretto)
+  is mounted into the container and runs the tests.
 inputs:
   docker_image:
     description: 'Docker image name'
@@ -12,20 +14,21 @@ runs:
     - name: Tests Docker
       shell: bash
       run: |
+        : "${JAVA_JNI_HOME:?JAVA_JNI_HOME is not set}"
         python ./scripts/retry.py --timeout 1m -- \
           docker pull ${{ inputs.docker_image }}
-        docker run                   \
-          -v.:/duckdb                \
-          ${{ inputs.docker_image }} \
+        docker run                       \
+          -v.:/duckdb                    \
+          -v "${JAVA_JNI_HOME}:/jdk-jni" \
+          ${{ inputs.docker_image }}     \
           bash -c "
             set -e
             cat /etc/os-release
-            python3 /duckdb/scripts/retry.py --timeout 2m -- \
-              dnf install -y \
-              java-1.8.0-openjdk
-            /usr/lib/jvm/jre-1.8.0-openjdk/bin/java -version
+            export PATH=/jdk-jni/bin:\$PATH
+            which java
+            java -version
             cd /duckdb
-            /usr/lib/jvm/jre-1.8.0-openjdk/bin/java                                     \
+            java                                                                        \
               -cp ./build/release/duckdb_jdbc_tests.jar:./build/release/duckdb_jdbc.jar \
               org.duckdb.TestDuckDBJDBC
             rm ./test1.db
