@@ -1230,4 +1230,250 @@ final class FfmV2 {
     static String text(byte[] bytes) {
         return new String(bytes, StandardCharsets.UTF_8);
     }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Value casts
+    // ---------------------------------------------------------------------------------------------------------
+
+    // The value and the type are borrowed for the call, the returned value is owned by the caller
+    static ByteBuffer duckdb_v2_value_cast(ByteBuffer factory, ByteBuffer value, ByteBuffer type) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment out = Ffm.outPtr(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(
+                Capi.duckdb_v2_value_cast(p(factory, "factory"), p(value, "value"), FfmTypes.typePtr(type), out, err),
+                err);
+            return Ffm.handle(out.get(ADDRESS, 0));
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Qualified names and table descriptions
+    // ---------------------------------------------------------------------------------------------------------
+
+    private static void destroy(ByteBuffer handle, String what, java.util.function.Consumer<MemorySegment> destroy)
+        throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment holder = a.allocate(ADDRESS);
+            holder.set(ADDRESS, 0, p(handle, what));
+            destroy.accept(holder);
+        }
+    }
+
+    // The parts are ordered outermost first, the returned name is owned by the caller
+    static ByteBuffer duckdb_v2_qname_create(byte[][] parts) throws SQLException {
+        byte[][] values = parts == null ? new byte[0][] : parts;
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment out = Ffm.outPtr(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_qname_create(byteArrays(a, values), lengths(a, values), values.length, out, err),
+                      err);
+            return Ffm.handle(out.get(ADDRESS, 0));
+        }
+    }
+
+    static void duckdb_v2_qname_destroy(ByteBuffer qname) throws SQLException {
+        destroy(qname, "qualified name", Capi::duckdb_v2_qname_destroy);
+    }
+
+    static long duckdb_v2_qname_get_part_count(ByteBuffer qname) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment out = Ffm.outLong(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_qname_get_part_count(p(qname, "qualified name"), out, err), err);
+            return out.get(JAVA_LONG, 0);
+        }
+    }
+
+    static byte[] duckdb_v2_qname_get_part(ByteBuffer qname, long index) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment part = Ffm.outPtr(a);
+            MemorySegment partLen = Ffm.outLong(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_qname_get_part(p(qname, "qualified name"), index, part, partLen, err), err);
+            return Ffm.toBytes(part.get(ADDRESS, 0), partLen.get(JAVA_LONG, 0));
+        }
+    }
+
+    // The name as SQL text, its parts are quoted where the identifiers require it
+    static byte[] duckdb_v2_qname_render(ByteBuffer qname) throws SQLException {
+        MemorySegment name = p(qname, "qualified name");
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment length = Ffm.outLong(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_qname_render(name, Ffm.NULL, 0, length, err), err);
+            long capacity = length.get(JAVA_LONG, 0) + 1;
+            MemorySegment text = a.allocate(capacity);
+            Ffm.check(Capi.duckdb_v2_qname_render(name, text, capacity, length, err), err);
+            return Ffm.toBytes(text, length.get(JAVA_LONG, 0));
+        }
+    }
+
+    // The name is resolved like the same name in SQL, the returned description is owned by the caller
+    static ByteBuffer duckdb_v2_connection_describe_table(ByteBuffer conn, ByteBuffer qname) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment out = Ffm.outPtr(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(
+                Capi.duckdb_v2_connection_describe_table(p(conn, "connection"), p(qname, "qualified name"), out, err),
+                err);
+            return Ffm.handle(out.get(ADDRESS, 0));
+        }
+    }
+
+    static void duckdb_v2_table_description_destroy(ByteBuffer description) throws SQLException {
+        destroy(description, "table description", Capi::duckdb_v2_table_description_destroy);
+    }
+
+    // The resolved name of the table, the returned name is owned by the caller
+    static ByteBuffer duckdb_v2_table_description_get_qname(ByteBuffer description) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment out = Ffm.outPtr(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_table_description_get_qname(p(description, "table description"), out, err), err);
+            return Ffm.handle(out.get(ADDRESS, 0));
+        }
+    }
+
+    // All the columns are counted, the generated columns included
+    static long duckdb_v2_table_description_get_column_count(ByteBuffer description) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment out = Ffm.outLong(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_table_description_get_column_count(p(description, "table description"), out, err),
+                      err);
+            return out.get(JAVA_LONG, 0);
+        }
+    }
+
+    // The returned column description is owned by the caller
+    static ByteBuffer duckdb_v2_table_description_get_column(ByteBuffer description, long index) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment out = Ffm.outPtr(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_table_description_get_column(p(description, "table description"), index, out, err),
+                      err);
+            return Ffm.handle(out.get(ADDRESS, 0));
+        }
+    }
+
+    static void duckdb_v2_column_description_destroy(ByteBuffer column) throws SQLException {
+        destroy(column, "column description", Capi::duckdb_v2_column_description_destroy);
+    }
+
+    static byte[] duckdb_v2_column_description_get_name(ByteBuffer column) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment name = Ffm.outPtr(a);
+            MemorySegment nameLen = Ffm.outLong(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_column_description_get_name(p(column, "column description"), name, nameLen, err),
+                      err);
+            return Ffm.toBytes(name.get(ADDRESS, 0), nameLen.get(JAVA_LONG, 0));
+        }
+    }
+
+    // The returned type is borrowed from the column description and must not be destroyed
+    static ByteBuffer duckdb_v2_column_description_get_type(ByteBuffer column) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment out = Ffm.outPtr(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_column_description_get_type(p(column, "column description"), out, err), err);
+            return Ffm.handle(out.get(ADDRESS, 0));
+        }
+    }
+
+    static boolean duckdb_v2_column_description_has_default(ByteBuffer column) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment out = a.allocate(JAVA_BOOLEAN);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_column_description_has_default(p(column, "column description"), out, err), err);
+            return out.get(JAVA_BOOLEAN, 0);
+        }
+    }
+
+    static boolean duckdb_v2_column_description_has_generated(ByteBuffer column) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment out = a.allocate(JAVA_BOOLEAN);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_column_description_has_generated(p(column, "column description"), out, err), err);
+            return out.get(JAVA_BOOLEAN, 0);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Object cache
+    // ---------------------------------------------------------------------------------------------------------
+
+    // The returned object cache is borrowed from the instance and must not be destroyed
+    static ByteBuffer duckdb_v2_instance_get_object_cache(ByteBuffer instance) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment out = Ffm.outPtr(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_instance_get_object_cache(p(instance, "instance"), out, err), err);
+            return Ffm.handle(out.get(ADDRESS, 0));
+        }
+    }
+
+    /** The bytes of the entries that are being created, by the user data of the create callback. */
+    private static final java.util.concurrent.ConcurrentHashMap<Long, byte[]> CACHE_CREATE =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.atomic.AtomicLong CACHE_CREATE_ID =
+        new java.util.concurrent.atomic.AtomicLong(1);
+
+    private static final MemorySegment CACHE_CREATE_STUB = cacheCreateStub();
+
+    private static MemorySegment cacheCreateStub() {
+        try {
+            MethodHandle target = MethodHandles.lookup().findStatic(
+                FfmV2.class, "cacheCreate",
+                MethodType.methodType(void.class, MemorySegment.class, MemorySegment.class, MemorySegment.class,
+                                      MemorySegment.class));
+            return Ffm.LINKER.upcallStub(target, FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS, ADDRESS),
+                                         Arena.global());
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    // The callback of the C API. The data of a new entry is a copy of the bytes, the entry is pinned: it is kept for
+    // as long as the instance lives.
+    @SuppressWarnings("unused")
+    private static void cacheCreate(MemorySegment userData, MemorySegment data, MemorySegment sizeBytes,
+                                    MemorySegment err) {
+        try {
+            byte[] bytes = CACHE_CREATE.get(userData.address());
+            FfmFunctions.fillOpaque(data, bytes.clone());
+            sizeBytes.reinterpret(8).set(JAVA_LONG, 0, 0);
+        } catch (Throwable t) {
+            // DUCKDB_V2_ERROR_INPUT_INVALID
+            FfmFunctions.setCallbackError(err, 2001, String.valueOf(t.getMessage()));
+        }
+    }
+
+    // Returns the bytes of the entry. The entry is created with the given bytes if there is none, only one of the
+    // concurrent calls creates it.
+    static byte[] duckdb_v2_object_cache_get_or_create(ByteBuffer cache, byte[] type, byte[] key, byte[] data)
+        throws SQLException {
+        MemorySegment cachePtr = p(cache, "object cache");
+        long id = CACHE_CREATE_ID.getAndIncrement();
+        CACHE_CREATE.put(id, data == null ? new byte[0] : data);
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment entry = Ffm.outPtr(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_object_cache_get_or_create(cachePtr, Ffm.bytes(a, type), Ffm.len(type),
+                                                                Ffm.bytes(a, key), Ffm.len(key), CACHE_CREATE_STUB,
+                                                                MemorySegment.ofAddress(id), entry, err),
+                      err);
+            try {
+                MemorySegment stored = Ffm.outPtr(a);
+                Ffm.check(Capi.duckdb_v2_object_cache_entry_get_data(entry.get(ADDRESS, 0), stored, err), err);
+                Object bytes = FfmFunctions.objectOf(stored.get(ADDRESS, 0));
+                return bytes instanceof byte[] ? ((byte[]) bytes).clone() : null;
+            } finally {
+                Capi.duckdb_v2_object_cache_entry_destroy(entry);
+            }
+        } finally {
+            CACHE_CREATE.remove(id);
+        }
+    }
 }

@@ -1,3 +1,5 @@
+#include "src/optimizer/aggregate_filter_extractor.cpp"
+
 #include "src/optimizer/aggregate_function_rewriter.cpp"
 
 #include "src/optimizer/aggregate_reuse.cpp"
@@ -14,6 +16,8 @@
 
 #include "src/optimizer/column_lifetime_analyzer.cpp"
 
+#include "src/optimizer/column_origin.cpp"
+
 #include "src/optimizer/common_aggregate_optimizer.cpp"
 
 #include "src/optimizer/common_subplan_optimizer.cpp"
@@ -22,9 +26,11 @@
 
 #include "src/optimizer/constant_or_null_simplification.cpp"
 
+#include "src/optimizer/constant_propagation.cpp"
+
 #include "src/optimizer/cse_optimizer.cpp"
 
-#include "src/optimizer/cte_filter_pusher.cpp"
+#include "src/optimizer/cte_filter_helpers.cpp"
 
 #include "src/optimizer/cte_inlining.cpp"
 
@@ -34,15 +40,11 @@
 
 #include "src/optimizer/cte_runtime_filter_pushdown.cpp"
 
-#include "src/optimizer/cte_semi_join_filter_transfer.cpp"
-
 #include "src/optimizer/deliminator.cpp"
 
 #include "src/optimizer/disjunctive_join_rewriter.cpp"
 
 #include "src/optimizer/distinctness.cpp"
-
-#include "src/optimizer/duplicate_eliminated_domain_optimizer.cpp"
 
 #include "src/optimizer/empty_result_pullup.cpp"
 
@@ -55,6 +57,8 @@
 #include "src/optimizer/filter_pullup.cpp"
 
 #include "src/optimizer/filter_pushdown.cpp"
+
+#include "src/optimizer/filter_pushdown_guarantees.cpp"
 
 #include "src/optimizer/filter_statistics.cpp"
 
@@ -111,6 +115,8 @@
 #include "src/optimizer/remove_redundant_order_keys.cpp"
 
 #include "src/optimizer/remove_unused_columns.cpp"
+
+#include "src/optimizer/removed_subtree_effects.cpp"
 
 #include "src/optimizer/row_group_pruner.cpp"
 

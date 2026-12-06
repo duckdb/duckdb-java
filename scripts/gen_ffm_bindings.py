@@ -13,8 +13,8 @@ DST = 'src/main/java22/org/duckdb/DuckDBBindings.java'
 
 # the class of the implementation of a binding, by the name of the binding
 RULES = [
-    (r'duckdb_v2_arrow_(export_stream|register_scan_function|register_stream|release_stream|close_streams)',
-     'FfmArrow'),
+    (r'duckdb_v2_arrow_(export_stream|register_scan_function|register_stream|release_stream|close_streams|'
+     r'register_result|release_result)', 'FfmArrow'),
     (r'duckdb_v2_chunked_result_create', 'FfmVectors'),
     (r'duckdb_v2_.*', 'FfmV2'),
     (r'duckdb_(create|destroy)_scalar_function|duckdb_scalar_function_.*|duckdb_register_scalar_function',
@@ -23,7 +23,7 @@ RULES = [
      r'duckdb_register_table_function', 'FfmFunctions'),
     (r'duckdb_(create_logical_type|create_decimal_type|get_type_id|decimal_.*|create_list_type|create_array_type|'
      r'create_struct_type|struct_type_.*|array_type_array_size|destroy_logical_type|enum_.*)', 'FfmTypes'),
-    (r'duckdb_(is_null_value|get_value_type|destroy_value|get_.*)', 'FfmValues'),
+    (r'duckdb_(is_null_value|get_value_type|destroy_value|get_.*|bignum_.*)', 'FfmValues'),
     (r'duckdb_(vector_size|create_vector|destroy_vector|vector_.*|list_vector_.*|struct_vector_.*|array_vector_.*|'
      r'validity_.*|create_data_chunk|destroy_data_chunk|data_chunk_.*|destroy_result|fetch_chunk|column_.*|'
      r'result_error)', 'FfmVectors'),

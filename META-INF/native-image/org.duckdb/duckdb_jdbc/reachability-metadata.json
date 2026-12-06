@@ -325,6 +325,25 @@
       "type": "org.duckdb.DuckDBArray[]"
     },
     {
+      "type": "org.duckdb.DuckDBBignum",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "toBigDecimal",
+          "parameterTypes": [
+            "byte[]",
+            "int"
+          ]
+        },
+        {
+          "name": "toBigInteger",
+          "parameterTypes": [
+            "byte[]"
+          ]
+        }
+      ]
+    },
+    {
       "type": "org.duckdb.DuckDBDate",
       "jniAccessible": true,
       "methods": [

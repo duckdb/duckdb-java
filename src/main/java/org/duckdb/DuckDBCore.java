@@ -60,6 +60,7 @@ final class DuckDBCore {
     private static final int TYPE_TIMESTAMP_TZ = 31;
     private static final int TYPE_UHUGEINT = 32;
     private static final int TYPE_ARRAY = 33;
+    private static final int TYPE_BIGNUM = 35;
     private static final int TYPE_TIME_NS = 39;
     private static final int TYPE_GEOMETRY = 40;
     private static final int TYPE_VARIANT = 41;
@@ -73,6 +74,12 @@ final class DuckDBCore {
     private static final int STATEMENT_MERGE_INTO = 30;
 
     private static final byte[] STREAM_RESULTS_OPTION = "jdbc_stream_results".getBytes(UTF_8);
+    private static final byte[] MAX_DECIMAL_WIDTH_OPTION = "max_decimal_width".getBytes(UTF_8);
+    private static final byte[] SCHEMA_OPTION = "schema".getBytes(UTF_8);
+    private static final byte[] SEARCH_PATH_OPTION = "search_path".getBytes(UTF_8);
+
+    // The widest DECIMAL that is stored as a fixed-size integer, wider decimals are stored as BIGNUM blobs
+    private static final int MAX_FIXED_SIZE_DECIMAL_WIDTH = 38;
 
     /** A prepared statement. */
     static final class StatementRef {
@@ -375,73 +382,38 @@ final class DuckDBCore {
     static List<String> queryStrings(DuckDBConnection connection, String sql) throws SQLException {
         connection.queryGate.acquireUninterruptibly();
         try {
-            ByteBuffer conn = conn(connection.connRef);
-            ByteBuffer statement = parseSingleStatement(conn, sql);
-            ByteBuffer result;
-            try {
-                result = duckdb_v2_statement_execute(conn, statement, null);
-            } finally {
-                duckdb_v2_sql_statement_destroy(statement);
-            }
-            try {
-                List<String> res = new ArrayList<>();
-                ByteBuffer chunk;
-                while ((chunk = duckdb_v2_result_fetch_chunk(result)) != null) {
-                    try {
-                        int rowCount = (int) duckdb_data_chunk_get_size(chunk);
-                        ByteBuffer vec = duckdb_data_chunk_get_vector(chunk, 0);
-                        for (int row = 0; row < rowCount; row++) {
-                            res.add(valueToString(vec, row));
-                        }
-                    } finally {
-                        duckdb_destroy_data_chunk(chunk);
-                    }
-                }
-                return res;
-            } finally {
-                duckdb_v2_result_destroy(result);
-            }
+            return queryStrings(conn(connection.connRef), sql);
         } finally {
             connection.queryGate.release();
         }
     }
 
-    /** Runs the query and returns the first value of its result, that is owned by the caller. */
-    static ByteBuffer queryValue(DuckDBConnection connection, String sql) throws SQLException {
-        connection.queryGate.acquireUninterruptibly();
+    /** Runs the query on the connection that is not used by anything else. */
+    static List<String> queryStrings(ByteBuffer conn, String sql) throws SQLException {
+        ByteBuffer statement = parseSingleStatement(conn, sql);
+        ByteBuffer result;
         try {
-            ByteBuffer conn = conn(connection.connRef);
-            ByteBuffer statement = parseSingleStatement(conn, sql);
-            ByteBuffer result;
-            try {
-                result = duckdb_v2_statement_execute(conn, statement, null);
-            } finally {
-                duckdb_v2_sql_statement_destroy(statement);
-            }
-            try {
-                ByteBuffer chunk = duckdb_v2_result_fetch_chunk(result);
-                if (chunk == null) {
-                    throw invalid("Unable to evaluate the query: " + sql);
-                }
+            result = duckdb_v2_statement_execute(conn, statement, null);
+        } finally {
+            duckdb_v2_sql_statement_destroy(statement);
+        }
+        try {
+            List<String> res = new ArrayList<>();
+            ByteBuffer chunk;
+            while ((chunk = duckdb_v2_result_fetch_chunk(result)) != null) {
                 try {
-                    if (duckdb_data_chunk_get_size(chunk) == 0) {
-                        throw invalid("Unable to evaluate the query: " + sql);
+                    int rowCount = (int) duckdb_data_chunk_get_size(chunk);
+                    ByteBuffer vec = duckdb_data_chunk_get_vector(chunk, 0);
+                    for (int row = 0; row < rowCount; row++) {
+                        res.add(valueToString(vec, row));
                     }
-                    ByteBuffer value = duckdb_v2_vector_get_value(duckdb_data_chunk_get_vector(chunk, 0), 0);
-                    // the rest of the result is read to complete the query
-                    ByteBuffer rest;
-                    while ((rest = duckdb_v2_result_fetch_chunk(result)) != null) {
-                        duckdb_destroy_data_chunk(rest);
-                    }
-                    return value;
                 } finally {
                     duckdb_destroy_data_chunk(chunk);
                 }
-            } finally {
-                duckdb_v2_result_destroy(result);
             }
+            return res;
         } finally {
-            connection.queryGate.release();
+            duckdb_v2_result_destroy(result);
         }
     }
 
@@ -467,25 +439,85 @@ final class DuckDBCore {
         }
     }
 
-    private static String queryString(DuckDBConnection connection, String sql) throws SQLException {
-        List<String> res = queryStrings(connection, sql);
-        return res.isEmpty() ? null : res.get(0);
+    // The text of a setting of the session, it is read without running a query on the connection
+    private static String sessionOption(DuckDBConnection connection, byte[] name) throws SQLException {
+        conn(connection.connRef);
+        ByteBuffer value = duckdb_v2_config_get_option_value(connection.config(), name);
+        try {
+            return new String(duckdb_v2_value_to_string(value), UTF_8);
+        } finally {
+            duckdb_v2_value_destroy(value);
+        }
     }
 
+    /**
+     * Returns the parts of the first entry of a search path like {@code db1."my.schema",db2.main}. The parts are
+     * separated with dots and are quoted when they have a dot, a comma or a quote in them.
+     */
+    static List<String> firstSearchPathEntry(String path) {
+        List<String> parts = new ArrayList<>();
+        StringBuilder part = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < path.length(); i++) {
+            char c = path.charAt(i);
+            if (quoted) {
+                if (c != '"') {
+                    part.append(c);
+                } else if (i + 1 < path.length() && path.charAt(i + 1) == '"') {
+                    // an escaped quote
+                    part.append(c);
+                    i++;
+                } else {
+                    quoted = false;
+                }
+            } else if (c == '"') {
+                quoted = true;
+            } else if (c == '.') {
+                parts.add(part.toString());
+                part.setLength(0);
+            } else if (c == ',') {
+                break;
+            } else {
+                part.append(c);
+            }
+        }
+        if (part.length() > 0 || !parts.isEmpty()) {
+            parts.add(part.toString());
+        }
+        return parts;
+    }
+
+    /*
+     * The current schema and catalog are read from the settings of the session and not with a query: a query cannot
+     * run in a transaction that is aborted, and it closes the result that is streamed on the connection.
+     */
+
     static String getSchema(DuckDBConnection connection) throws SQLException {
-        return queryString(connection, "SELECT current_schema()");
+        // the schema of the first entry of the search path
+        List<String> entry = firstSearchPathEntry(sessionOption(connection, SCHEMA_OPTION));
+        return entry.isEmpty() ? null : entry.get(entry.size() - 1);
     }
 
     static String getCatalog(DuckDBConnection connection) throws SQLException {
-        return queryString(connection, "SELECT current_database()");
+        List<String> entry = firstSearchPathEntry(sessionOption(connection, SEARCH_PATH_OPTION));
+        if (entry.size() > 1) {
+            return entry.get(0);
+        }
+        // the search path has no catalog until it is set with a catalog, e.g. by USE
+        return connection.instanceRef.defaultDatabase();
     }
 
+    // The catalog of the schema is looked up in a transaction, so the search path is set with a statement
+
     static void setSchema(DuckDBConnection connection, String schema) throws SQLException {
-        executeSql(connection, "SET schema = " + DuckDBV2Appender.quoteLiteral(schema));
+        // the name is quoted, it is not split into a catalog and a schema
+        executeSql(connection,
+                   "SET schema = " + DuckDBV2Appender.quoteLiteral(DuckDBV2Appender.quoteIdentifier(schema)));
     }
 
     static void setCatalog(DuckDBConnection connection, String catalog) throws SQLException {
-        executeSql(connection, "USE " + DuckDBV2Appender.quoteIdentifier(catalog));
+        executeSql(connection, "USE " + DuckDBV2Appender.quoteIdentifier(catalog) + "." +
+                                   DuckDBV2Appender.quoteIdentifier(DuckDBConnection.DEFAULT_SCHEMA));
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -510,7 +542,7 @@ final class DuckDBCore {
         ByteBuffer[] values = new ByteBuffer[paramLen];
         try {
             for (int i = 0; i < paramLen; i++) {
-                values[i] = toValue(factory, params[i]);
+                values[i] = toValue(ref.conn, factory, params[i]);
             }
             return duckdb_v2_prepared_statement_execute(ref.prepared, values);
         } finally {
@@ -655,13 +687,12 @@ final class DuckDBCore {
         }
     }
 
-    private static final byte[] ARROW_ROWS_NAME = "__jdbc_result_rows".getBytes(UTF_8);
-
     /**
-     * Exports the rows of the result that are not read yet as an Arrow stream of record batches of at most
-     * batchSize rows, returns the address of the ArrowArrayStream. The rows are moved into the stream, a result that is
-     * streamed is read into the memory first. The rows are bound to a statement (SELECT * FROM the rows) that runs on
-     * a connection of its own, so that the connection of the result stays usable while the stream is open.
+     * Exports the rows of the result that are not read yet as an Arrow stream of record batches of batchSize rows (the
+     * last batch can be smaller), returns the address of the ArrowArrayStream. The rows are moved into the stream:
+     * the chunks that are fetched already are converted as they are, and a result that is streamed is read when the
+     * stream is read. The rows are scanned by a statement that runs on a connection of its own, so that the
+     * connection of the result stays usable while the stream is open.
      */
     static long exportArrow(ResultRef ref, DuckDBConnection connection, long batchSize) throws SQLException {
         if (ref == null || ref.schema == null) {
@@ -671,69 +702,36 @@ final class DuckDBCore {
             throw invalid("Arrow batch size must be greater than 0");
         }
         connection.queryGate.acquireUninterruptibly();
-        ByteBuffer collection = null;
+        long source = 0;
         ByteBuffer helper = null;
         ByteBuffer statement = null;
         try {
             ByteBuffer connHandle = conn(connection.connRef);
-            ByteBuffer factory = duckdb_v2_connection_get_factory(connHandle);
             if (ref.currentChunk != null) {
                 duckdb_destroy_data_chunk(ref.currentChunk);
                 ref.currentChunk = null;
             }
-            int columnCount = ref.names.length;
-            ByteBuffer[] types = new ByteBuffer[columnCount];
-            byte[][] names = new byte[columnCount][];
-            for (int i = 0; i < columnCount; i++) {
-                types[i] = duckdb_v2_schema_get_field_type(ref.schema, i);
-                names[i] = ref.names[i].getBytes(UTF_8);
-            }
-            collection = duckdb_v2_column_data_collection_create(factory, types);
-            ByteBuffer appendState = duckdb_v2_column_data_collection_append_state_create(collection);
-            try {
-                ByteBuffer chunk;
-                while ((chunk = ref.chunks.poll()) != null) {
-                    try {
-                        duckdb_v2_column_data_collection_append(collection, appendState, chunk);
-                    } finally {
-                        duckdb_destroy_data_chunk(chunk);
-                    }
-                }
-                if (ref.streamResult != null) {
-                    ByteBuffer result = ref.streamResult;
-                    ref.streamResult = null;
-                    try {
-                        while ((chunk = duckdb_v2_result_fetch_chunk(result)) != null) {
-                            try {
-                                duckdb_v2_column_data_collection_append(collection, appendState, chunk);
-                            } finally {
-                                duckdb_destroy_data_chunk(chunk);
-                            }
-                        }
-                    } finally {
-                        duckdb_v2_result_destroy(result);
-                    }
-                }
-            } finally {
-                duckdb_v2_column_data_collection_append_state_destroy(appendState);
-            }
+            source =
+                duckdb_v2_arrow_register_result(ref.schema, ref.chunks.toArray(new ByteBuffer[0]), ref.streamResult);
+            // the source owns the rows now
+            ref.chunks.clear();
+            ref.streamResult = null;
 
             helper = duckdb_v2_connection_create(connection.instanceRef.instance());
             DuckDBInstances.copySessionSettings(connHandle, helper);
-            statement = parseSingleStatement(helper, "SELECT * FROM " + new String(ARROW_ROWS_NAME, UTF_8));
-            duckdb_v2_statement_add_collection(statement, ARROW_ROWS_NAME, collection, names);
-            long address = duckdb_v2_arrow_export_stream(connHandle, helper, statement, collection, batchSize);
+            statement = parseSingleStatement(helper, "SELECT * FROM __jdbc_arrow_result_scan(" + source + ")");
+            long address = duckdb_v2_arrow_export_stream(connHandle, helper, statement, source, batchSize);
             // the stream owns them now
             statement = null;
-            collection = null;
+            source = 0;
             helper = null;
             return address;
         } finally {
             if (statement != null) {
                 duckdb_v2_sql_statement_destroy(statement);
             }
-            if (collection != null) {
-                duckdb_v2_column_data_collection_destroy(collection);
+            if (source != 0) {
+                duckdb_v2_arrow_release_result(source);
             }
             if (helper != null) {
                 duckdb_v2_connection_destroy(helper);
@@ -807,6 +805,10 @@ final class DuckDBCore {
                 break;
             case TYPE_BIGINT:
                 physical = "DECIMAL64";
+                break;
+            case TYPE_BIGNUM:
+                // wider than 38 digits, the unscaled value is stored as a BIGNUM blob
+                physical = "DECIMALBIGNUM";
                 break;
             default:
                 physical = "DECIMAL128";
@@ -1052,7 +1054,7 @@ final class DuckDBCore {
                 ref.detailCache = new String[columnCount];
             }
             vectors[col] = processVector(factory, duckdb_data_chunk_get_vector(chunk, col), rowCount, ref.detailCache,
-                                         col, ref.typeIds);
+                                         col, ref.typeIds, false);
         }
         return vectors;
     }
@@ -1095,9 +1097,11 @@ final class DuckDBCore {
         return nulls;
     }
 
-    // The width of the DECIMAL of the detail "DECIMAL64;18;3"
+    // The width of the DECIMAL of the detail "DECIMAL64;18;3", 0 for the decimals that have no fixed size
     private static int decimalWidth(String detail) {
-        if (detail.startsWith("DECIMAL16")) {
+        if (detail.startsWith("DECIMALBIGNUM")) {
+            return 0;
+        } else if (detail.startsWith("DECIMAL16")) {
             return 2;
         } else if (detail.startsWith("DECIMAL32")) {
             return 4;
@@ -1151,6 +1155,9 @@ final class DuckDBCore {
                 return 8;
             case TYPE_HUGEINT:
                 return 16;
+            case TYPE_BIGNUM:
+                // wider than 38 digits, the values have no fixed size
+                return 0;
             default:
                 throw new SQLException("Unimplemented physical type for decimal");
             }
@@ -1160,22 +1167,30 @@ final class DuckDBCore {
     }
 
     static DuckDBVector processVector(ByteBuffer factory, ByteBuffer vec, int rowCount) throws SQLException {
-        return processVector(factory, vec, rowCount, null, 0, null);
+        return processVector(factory, vec, rowCount, null, 0, null, false);
     }
 
-    // The details of the types of the columns are cached in the array if it is given
+    /**
+     * The details of the types of the columns are cached in the array if it is given. The fixed-width values are read
+     * from the memory of the vector: when the vector does not outlive the returned one, they are copied (retain).
+     */
     private static DuckDBVector processVector(ByteBuffer factory, ByteBuffer vec, int rowCount, String[] details,
-                                              int detailIdx, int[] typeIds) throws SQLException {
+                                              int detailIdx, int[] typeIds, boolean retain) throws SQLException {
         duckdb_v2_vector_flatten(vec);
         if (typeIds != null && details != null && details[detailIdx] != null) {
             // the type of the column is known from the previous chunks, no need to read it
             int id = typeIds[detailIdx];
             int width = id == TYPE_DECIMAL ? decimalWidth(details[detailIdx]) : fixedWidth(id, null);
-            if (width > 0 || id == TYPE_VARCHAR || id == TYPE_BLOB) {
+            if (width > 0 || id == TYPE_VARCHAR || id == TYPE_BLOB || id == TYPE_DECIMAL) {
                 boolean[] nulls = nullMask(vec, rowCount);
                 DuckDBVector jvec = new DuckDBVector(details[detailIdx], rowCount, nulls);
                 if (width > 0) {
                     jvec.constlen_data = duckdb_vector_get_data(vec, (long) rowCount * width);
+                    if (retain) {
+                        jvec.retainConstlenData();
+                    }
+                } else if (id == TYPE_DECIMAL) {
+                    jvec.varlen_data = readWideDecimals(vec, nulls, rowCount);
                 } else if (id == TYPE_VARCHAR) {
                     String[] strings = new String[rowCount];
                     readStringData(duckdb_vector_get_data(vec, (long) rowCount * 16), nulls, rowCount, strings, null);
@@ -1204,13 +1219,19 @@ final class DuckDBCore {
             int width = fixedWidth(typeId, type);
             if (width > 0) {
                 jvec.constlen_data = duckdb_vector_get_data(vec, (long) rowCount * width);
+                if (retain) {
+                    jvec.retainConstlenData();
+                }
                 return jvec;
             }
 
             switch (typeId) {
+            case TYPE_DECIMAL:
+                jvec.varlen_data = readWideDecimals(vec, nulls, rowCount);
+                return jvec;
             case TYPE_STRUCT:
             case TYPE_UNION:
-                processStruct(factory, vec, type, jvec, rowCount);
+                processStruct(factory, vec, type, jvec, rowCount, retain);
                 return jvec;
             case TYPE_BLOB:
             case TYPE_GEOMETRY: {
@@ -1221,8 +1242,8 @@ final class DuckDBCore {
             }
             case TYPE_ARRAY: {
                 int size = (int) duckdb_array_type_array_size(type);
-                DuckDBVector child =
-                    processVector(factory, duckdb_array_vector_get_child(vec), Math.multiplyExact(rowCount, size));
+                DuckDBVector child = processVector(factory, duckdb_array_vector_get_child(vec),
+                                                   Math.multiplyExact(rowCount, size), null, 0, null, retain);
                 DuckDBArray[] arrays = new DuckDBArray[rowCount];
                 for (int row = 0; row < rowCount; row++) {
                     if (!nulls[row]) {
@@ -1236,7 +1257,8 @@ final class DuckDBCore {
             case TYPE_LIST: {
                 ByteBuffer entries = duckdb_vector_get_data(vec, (long) rowCount * 16).order(NATIVE_ORDER);
                 int listSize = (int) duckdb_list_vector_get_size(vec);
-                DuckDBVector child = processVector(factory, duckdb_list_vector_get_child(vec), listSize);
+                DuckDBVector child =
+                    processVector(factory, duckdb_list_vector_get_child(vec), listSize, null, 0, null, retain);
                 DuckDBArray[] arrays = new DuckDBArray[rowCount];
                 for (int row = 0; row < rowCount; row++) {
                     if (!nulls[row]) {
@@ -1332,6 +1354,21 @@ final class DuckDBCore {
         }
     }
 
+    /**
+     * Reads the DECIMAL values that are wider than 38 digits. Their unscaled values are stored as BIGNUM blobs, they
+     * are passed to the vector as the big-endian two's-complement bytes of a BigInteger.
+     */
+    private static byte[][] readWideDecimals(ByteBuffer vec, boolean[] nulls, int rowCount) throws SQLException {
+        byte[][] unscaled = new byte[rowCount][];
+        readStringData(duckdb_vector_get_data(vec, (long) rowCount * 16), nulls, rowCount, null, unscaled);
+        for (int row = 0; row < rowCount; row++) {
+            if (unscaled[row] != null) {
+                unscaled[row] = duckdb_bignum_decode(unscaled[row]);
+            }
+        }
+        return unscaled;
+    }
+
     // Casts the vector to strings, the NULL values are null
     private static String[] castToStrings(ByteBuffer factory, ByteBuffer vec, int rowCount) throws SQLException {
         ByteBuffer varchar = duckdb_create_logical_type(CAPIType.DUCKDB_TYPE_VARCHAR.typeId);
@@ -1353,12 +1390,13 @@ final class DuckDBCore {
     }
 
     private static void processStruct(ByteBuffer factory, ByteBuffer vec, ByteBuffer type, DuckDBVector jvec,
-                                      int rowCount) throws SQLException {
+                                      int rowCount, boolean retain) throws SQLException {
         int childCount = (int) duckdb_struct_type_child_count(type);
         DuckDBVector[] columns = new DuckDBVector[childCount];
         String[] names = new String[childCount];
         for (int i = 0; i < childCount; i++) {
-            columns[i] = processVector(factory, duckdb_struct_vector_get_child(vec, i), rowCount);
+            columns[i] =
+                processVector(factory, duckdb_struct_vector_get_child(vec, i), rowCount, null, 0, null, retain);
             byte[] name = duckdb_struct_type_child_name(type, i);
             // the members of a TUPLE are unnamed, use the positional names: "element1", "element2", ...
             names[i] = name == null || name.length == 0 ? "element" + (i + 1) : new String(name, UTF_8);
@@ -1371,7 +1409,10 @@ final class DuckDBCore {
         jvec.varlen_data = structs;
     }
 
-    // The value of a VARIANT is read as a vector of one row of the type of the value
+    /**
+     * The value of a VARIANT is read as a vector of one row of the type of the value. The vector is destroyed here, so
+     * the returned vector and the vectors of its nested values keep copies of their values.
+     */
     private static DuckDBVector variantToVector(ByteBuffer factory, ByteBuffer vec, int row) throws SQLException {
         ByteBuffer variant = duckdb_v2_vector_get_value(vec, row);
         ByteBuffer value = null;
@@ -1386,9 +1427,7 @@ final class DuckDBCore {
             single = duckdb_create_vector(type);
             duckdb_v2_vector_set_size(single, 1);
             duckdb_v2_vector_set_value(single, 0, value);
-            DuckDBVector res = processVector(factory, single, 1);
-            res.retainConstlenData();
-            return res;
+            return processVector(factory, single, 1, null, 0, null, true);
         } finally {
             if (single != null) {
                 duckdb_destroy_vector(single);
@@ -1430,7 +1469,22 @@ final class DuckDBCore {
         }
     }
 
-    private static ByteBuffer decimalValue(ByteBuffer factory, BigDecimal decimal) throws SQLException {
+    // The maximum width of a DECIMAL in the session of the connection, a setting below 38 is the same as 38
+    private static long maxDecimalWidth(DuckDBConnection connection) throws SQLException {
+        ByteBuffer value = duckdb_v2_config_get_option_value(connection.config(), MAX_DECIMAL_WIDTH_OPTION);
+        try {
+            long setting = Long.parseLong(new String(duckdb_v2_value_to_string(value), UTF_8));
+            return Math.min(Math.max(setting, MAX_FIXED_SIZE_DECIMAL_WIDTH), 0xffffffffL);
+        } finally {
+            duckdb_v2_value_destroy(value);
+        }
+    }
+
+    /**
+     * The value is a bound parameter, its width is checked against the max_decimal_width setting of the session.
+     */
+    private static ByteBuffer decimalValue(DuckDBConnection connection, ByteBuffer factory, BigDecimal decimal)
+        throws SQLException {
         int precision = decimal.precision();
         int scale = decimal.scale();
         // Java BigDecimal type can have scale that exceeds the precision
@@ -1442,15 +1496,38 @@ final class DuckDBCore {
         if (scale < 0) {
             throw invalid("Converting from a BigDecimal with negative scale is not supported");
         }
-        if (precision > 38) {
-            return nullValue(factory);
+        if (precision <= MAX_FIXED_SIZE_DECIMAL_WIDTH) {
+            BigInteger unscaled = decimal.unscaledValue();
+            return duckdb_v2_value_create_decimal(factory, unscaled.longValue(), unscaled.shiftRight(64).longValue(),
+                                                  precision, scale);
         }
-        BigInteger unscaled = decimal.unscaledValue();
-        return duckdb_v2_value_create_decimal(factory, unscaled.longValue(), unscaled.shiftRight(64).longValue(),
-                                              precision, scale);
+        // A parameter is bound like a literal: the engine refuses a DECIMAL literal that is wider than the
+        // max_decimal_width setting of the session, the setting bounds the time and memory that a single value
+        // can take. The check is done before the value is converted to a string.
+        long limit = maxDecimalWidth(connection);
+        if (precision > limit) {
+            throw invalid("Decimal parameter of " + precision + " digits exceeds the maximum DECIMAL width of " +
+                          limit + " (SET max_decimal_width to allow wider decimals)");
+        }
+        // the unscaled value does not have to fit in 128 bits, the value is cast from its text
+        ByteBuffer type = parseType(factory, "DECIMAL(" + precision + "," + scale + ")");
+        ByteBuffer text = null;
+        try {
+            text = duckdb_v2_value_create_varchar(factory, decimal.toPlainString().getBytes(UTF_8));
+            return duckdb_v2_value_cast(factory, text, type);
+        } finally {
+            if (text != null) {
+                duckdb_v2_value_destroy(text);
+            }
+            duckdb_destroy_logical_type(type);
+        }
     }
 
-    static ByteBuffer toValue(ByteBuffer factory, Object param) throws SQLException {
+    /**
+     * Creates the value of a parameter that is bound to a statement of the connection, the caller owns the value.
+     */
+    private static ByteBuffer toValue(DuckDBConnection connection, ByteBuffer factory, Object param)
+        throws SQLException {
         param = DuckDBTimestamp.valueOf(param);
         if (param == null) {
             return nullValue(factory);
@@ -1482,7 +1559,7 @@ final class DuckDBCore {
         } else if (param instanceof Double) {
             return duckdb_v2_value_create_double(factory, (Double) param);
         } else if (param instanceof BigDecimal) {
-            return decimalValue(factory, (BigDecimal) param);
+            return decimalValue(connection, factory, (BigDecimal) param);
         } else if (param instanceof String) {
             return duckdb_v2_value_create_varchar(factory, ((String) param).getBytes(UTF_8));
         } else if (param instanceof byte[]) {
@@ -1494,11 +1571,11 @@ final class DuckDBCore {
             long upper = uuid.getMostSignificantBits() ^ Long.MIN_VALUE;
             return duckdb_v2_value_create_uuid(factory, uuid.getLeastSignificantBits(), upper);
         } else if (param instanceof DuckDBMap) {
-            return mapValue(factory, (DuckDBMap<?, ?>) param);
+            return mapValue(connection, factory, (DuckDBMap<?, ?>) param);
         } else if (param instanceof Struct) {
-            return structValue(factory, (Struct) param);
+            return structValue(connection, factory, (Struct) param);
         } else if (param instanceof java.sql.Array) {
-            return arrayValue(factory, (java.sql.Array) param);
+            return arrayValue(connection, factory, (java.sql.Array) param);
         }
         throw invalid("Unsupported parameter type");
     }
@@ -1512,7 +1589,8 @@ final class DuckDBCore {
         }
     }
 
-    private static ByteBuffer mapValue(ByteBuffer factory, DuckDBMap<?, ?> map) throws SQLException {
+    private static ByteBuffer mapValue(DuckDBConnection connection, ByteBuffer factory, DuckDBMap<?, ?> map)
+        throws SQLException {
         ByteBuffer mapType = parseType(factory, map.getSQLTypeName());
         ByteBuffer keyType = null;
         ByteBuffer valueType = null;
@@ -1533,8 +1611,8 @@ final class DuckDBCore {
                 }
             }
             for (Map.Entry<?, ?> entry : map.entrySet()) {
-                keys.add(toValue(factory, entry.getKey()));
-                values.add(toValue(factory, entry.getValue()));
+                keys.add(toValue(connection, factory, entry.getKey()));
+                values.add(toValue(connection, factory, entry.getValue()));
             }
             return duckdb_v2_value_create_map(factory, keyType, valueType, keys.toArray(new ByteBuffer[0]),
                                               values.toArray(new ByteBuffer[0]));
@@ -1551,7 +1629,8 @@ final class DuckDBCore {
         }
     }
 
-    private static ByteBuffer structValue(ByteBuffer factory, Struct struct) throws SQLException {
+    private static ByteBuffer structValue(DuckDBConnection connection, ByteBuffer factory, Struct struct)
+        throws SQLException {
         ByteBuffer type = parseType(factory, struct.getSQLTypeName());
         List<ByteBuffer> children = new ArrayList<>();
         try {
@@ -1559,7 +1638,7 @@ final class DuckDBCore {
             byte[][] names = new byte[attributes.length][];
             for (int i = 0; i < attributes.length; i++) {
                 names[i] = duckdb_struct_type_child_name(type, i);
-                children.add(toValue(factory, attributes[i]));
+                children.add(toValue(connection, factory, attributes[i]));
             }
             return duckdb_v2_value_create_struct(factory, names, children.toArray(new ByteBuffer[0]));
         } finally {
@@ -1568,13 +1647,14 @@ final class DuckDBCore {
         }
     }
 
-    private static ByteBuffer arrayValue(ByteBuffer factory, java.sql.Array array) throws SQLException {
+    private static ByteBuffer arrayValue(DuckDBConnection connection, ByteBuffer factory, java.sql.Array array)
+        throws SQLException {
         ByteBuffer type = parseType(factory, array.getBaseTypeName());
         List<ByteBuffer> children = new ArrayList<>();
         try {
             Object[] elements = (Object[]) array.getArray();
             for (Object element : elements) {
-                children.add(toValue(factory, element));
+                children.add(toValue(connection, factory, element));
             }
             return duckdb_v2_value_create_list(factory, type, children.toArray(new ByteBuffer[0]));
         } finally {

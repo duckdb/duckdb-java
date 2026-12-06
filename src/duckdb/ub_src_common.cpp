@@ -1,5 +1,7 @@
 #include "src/common/assert.cpp"
 
+#include "src/common/base_file_system.cpp"
+
 #include "src/common/bignum.cpp"
 
 #include "src/common/bind_helpers.cpp"
@@ -70,9 +72,9 @@
 
 #include "src/common/open_file_info.cpp"
 
-#include "src/common/opener_file_system.cpp"
-
 #include "src/common/optional_idx.cpp"
+
+#include "src/common/partition_selection.cpp"
 
 #include "src/common/path.cpp"
 
@@ -81,8 +83,6 @@
 #include "src/common/printer.cpp"
 
 #include "src/common/process_util.cpp"
-
-#include "src/common/query_context.cpp"
 
 #include "src/common/radix_partitioning.cpp"
 

@@ -377,7 +377,8 @@ final class FfmTypes {
         }
     }
 
-    private static long decimalParam(MemorySegment type, long index) {
+    /** The width (index 0) or the scale (index 1) of a DECIMAL type, 0 if the parameter cannot be read. */
+    static long decimalParam(MemorySegment type, long index) {
         MemorySegment value = typeParam(type, index);
         if (value.address() == 0) {
             return 0;
@@ -479,8 +480,8 @@ final class FfmTypes {
     }
 
     static ByteBuffer duckdb_create_decimal_type(int width, int scale) throws SQLException {
-        if (width < 1 || width > 38) {
-            throw new SQLException("Invalid decimal width: expected 1..38");
+        if (width < 1) {
+            throw new SQLException("Invalid decimal width: expected at least 1");
         }
         if (scale < 0 || scale > width) {
             throw new SQLException("Invalid decimal scale: expected 0..width");
@@ -490,7 +491,7 @@ final class FfmTypes {
         try (Arena a = Arena.ofConfined()) {
             for (int i = 0; i < 2; i++) {
                 MemorySegment out = Ffm.outPtr(a);
-                Capi.duckdb_v2_value_create_utinyint(factory, (byte) (i == 0 ? width : scale), out, Ffm.NULL);
+                Capi.duckdb_v2_value_create_uint(factory, i == 0 ? width : scale, out, Ffm.NULL);
                 values[i] = out.get(ADDRESS, 0);
             }
         }
@@ -510,8 +511,12 @@ final class FfmTypes {
         if (typeId(ptr) != T_DECIMAL) {
             return 0;
         }
-        long width = decimalParam(ptr, 0);
-        return width > 255 ? 0 : (int) width;
+        return decimalParamToInt(decimalParam(ptr, 0));
+    }
+
+    /** The width and the scale of a DECIMAL are 32-bit unsigned, the values that do not fit an int are clamped. */
+    private static int decimalParamToInt(long param) {
+        return param > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) param;
     }
 
     static int duckdb_decimal_scale(ByteBuffer type) throws SQLException {
@@ -519,11 +524,7 @@ final class FfmTypes {
         if (typeId(ptr) != T_DECIMAL) {
             return 0;
         }
-        if (decimalParam(ptr, 0) > 255) {
-            return 0;
-        }
-        long scale = decimalParam(ptr, 1);
-        return scale > 255 ? 0 : (int) scale;
+        return decimalParamToInt(decimalParam(ptr, 1));
     }
 
     static int duckdb_decimal_internal_type(ByteBuffer type) throws SQLException {

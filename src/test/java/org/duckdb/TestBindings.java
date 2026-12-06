@@ -82,7 +82,7 @@ public class TestBindings {
         }
 
         assertThrows(() -> { DuckDBLogicalType.of(null); }, SQLException.class);
-        assertThrows(() -> { DuckDBLogicalType.decimal(39, 0); }, SQLException.class);
+        assertThrows(() -> { DuckDBLogicalType.decimal(0, 0); }, SQLException.class);
         assertThrows(() -> { DuckDBLogicalType.decimal(10, 11); }, SQLException.class);
     }
 
@@ -652,9 +652,85 @@ public class TestBindings {
         }
     }
 
+    public static void test_v2_appender_generated_column() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE tab1(col1 INT, gen1 INT GENERATED ALWAYS AS (col1 * 2), col2 VARCHAR)");
+
+            // only the columns that can be appended to
+            DuckDBV2Appender appender = DuckDBV2Appender.create(conn, null, null, "tab1");
+            assertEquals(appender.columnCount(), 2L);
+            ByteBuffer col1Type = appender.columnType(0);
+            assertEquals(duckdb_get_type_id(col1Type), DUCKDB_TYPE_INTEGER.typeId);
+            ByteBuffer col2Type = appender.columnType(1);
+            assertEquals(duckdb_get_type_id(col2Type), DUCKDB_TYPE_VARCHAR.typeId);
+            assertNull(appender.columnType(2));
+
+            duckdb_destroy_logical_type(col1Type);
+            duckdb_destroy_logical_type(col2Type);
+            assertEquals(appender.close(), 0);
+            appender.destroy();
+
+            assertThrows(() -> { DuckDBV2Appender.create(conn, null, null, "tab2"); }, SQLException.class);
+        }
+    }
+
+    public static void test_bindings_table_description() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE SCHEMA \"My Schema\"");
+            stmt.execute("CREATE TABLE \"My Schema\".\"Tab1\"(col1 INT DEFAULT 42, "
+                         + "gen1 INT GENERATED ALWAYS AS (col1 * 2), \"Col 2\" VARCHAR)");
+
+            ByteBuffer qname =
+                duckdb_v2_qname_create(new byte[][] {"my schema".getBytes(UTF_8), "tab1".getBytes(UTF_8)});
+            assertEquals(duckdb_v2_qname_get_part_count(qname), 2L);
+            assertEquals(duckdb_v2_qname_get_part(qname, 1), "tab1".getBytes(UTF_8));
+            assertEquals(duckdb_v2_qname_render(qname), "\"my schema\".tab1".getBytes(UTF_8));
+
+            ByteBuffer description = duckdb_v2_connection_describe_table(conn.connRef, qname);
+            // the resolved name has the casing that the table was created with
+            ByteBuffer resolved = duckdb_v2_table_description_get_qname(description);
+            assertEquals(duckdb_v2_qname_get_part_count(resolved), 3L);
+            assertEquals(duckdb_v2_qname_get_part(resolved, 0), "memory".getBytes(UTF_8));
+            assertEquals(duckdb_v2_qname_get_part(resolved, 1), "My Schema".getBytes(UTF_8));
+            assertEquals(duckdb_v2_qname_get_part(resolved, 2), "Tab1".getBytes(UTF_8));
+            assertEquals(duckdb_v2_qname_render(resolved), "memory.\"My Schema\".Tab1".getBytes(UTF_8));
+
+            assertEquals(duckdb_v2_table_description_get_column_count(description), 3L);
+            ByteBuffer col1 = duckdb_v2_table_description_get_column(description, 0);
+            assertEquals(duckdb_v2_column_description_get_name(col1), "col1".getBytes(UTF_8));
+            assertEquals(duckdb_get_type_id(duckdb_v2_column_description_get_type(col1)), DUCKDB_TYPE_INTEGER.typeId);
+            assertTrue(duckdb_v2_column_description_has_default(col1));
+            assertFalse(duckdb_v2_column_description_has_generated(col1));
+            ByteBuffer gen1 = duckdb_v2_table_description_get_column(description, 1);
+            assertEquals(duckdb_v2_column_description_get_name(gen1), "gen1".getBytes(UTF_8));
+            assertFalse(duckdb_v2_column_description_has_default(gen1));
+            assertTrue(duckdb_v2_column_description_has_generated(gen1));
+            ByteBuffer col2 = duckdb_v2_table_description_get_column(description, 2);
+            assertEquals(duckdb_v2_column_description_get_name(col2), "Col 2".getBytes(UTF_8));
+            assertEquals(duckdb_get_type_id(duckdb_v2_column_description_get_type(col2)), DUCKDB_TYPE_VARCHAR.typeId);
+            assertFalse(duckdb_v2_column_description_has_default(col2));
+            assertFalse(duckdb_v2_column_description_has_generated(col2));
+            assertThrows(() -> { duckdb_v2_table_description_get_column(description, 3); }, SQLException.class);
+
+            duckdb_v2_column_description_destroy(col2);
+            duckdb_v2_column_description_destroy(gen1);
+            duckdb_v2_column_description_destroy(col1);
+            duckdb_v2_qname_destroy(resolved);
+            duckdb_v2_table_description_destroy(description);
+            duckdb_v2_qname_destroy(qname);
+
+            ByteBuffer missing = duckdb_v2_qname_create(new byte[][] {"tab2".getBytes(UTF_8)});
+            assertThrows(() -> { duckdb_v2_connection_describe_table(conn.connRef, missing); }, SQLException.class);
+            duckdb_v2_qname_destroy(missing);
+            assertThrows(() -> { duckdb_v2_qname_create(new byte[0][]); }, SQLException.class);
+        }
+    }
+
     public static void test_bindings_decimal_type_validation() throws Exception {
         assertThrows(() -> { duckdb_create_decimal_type(0, 0); }, SQLException.class);
-        assertThrows(() -> { duckdb_create_decimal_type(39, 0); }, SQLException.class);
+        assertThrows(() -> { duckdb_create_decimal_type(-1, 0); }, SQLException.class);
         assertThrows(() -> { duckdb_create_decimal_type(10, -1); }, SQLException.class);
         assertThrows(() -> { duckdb_create_decimal_type(10, 11); }, SQLException.class);
     }

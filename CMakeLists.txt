@@ -250,12 +250,12 @@ set(DUCKDB_SRC_FILES
   src/duckdb/src/common/vector_operations/null_operations.cpp
   src/duckdb/src/common/vector_operations/numeric_inplace_operators.cpp
   src/duckdb/src/common/vector_operations/scalar_executor.cpp
+  src/duckdb/src/common/vector_operations/string_comparison.cpp
   src/duckdb/src/common/vector_operations/vector_cast.cpp
   src/duckdb/src/common/vector_operations/vector_copy.cpp
   src/duckdb/src/common/vector_operations/vector_hash.cpp
   src/duckdb/src/common/vector_operations/vector_storage.cpp
   src/duckdb/src/execution/operator/csv_scanner/encode/csv_encoder.cpp
-  src/duckdb/src/function/aggregate/sorted_aggregate_function.cpp
   src/duckdb/src/function/cast/union/from_struct.cpp
   src/duckdb/src/function/scalar/date/strftime.cpp
   src/duckdb/src/function/scalar/geometry/geometry_functions.cpp
@@ -307,6 +307,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/src/main/extension/linked_extension_registry.cpp
   src/duckdb/src/main/http/http_client_httplib.cpp
   src/duckdb/src/optimizer/matcher/expression_matcher.cpp
+  src/duckdb/src/storage/block_allocator/block_allocator.cpp
   src/duckdb/third_party/brotli/common/constants.cpp
   src/duckdb/third_party/brotli/common/context.cpp
   src/duckdb/third_party/brotli/common/dictionary.cpp
@@ -501,6 +502,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/ub_src_execution_physical_plan.cpp
   src/duckdb/ub_src_execution_sample.cpp
   src/duckdb/ub_src_function.cpp
+  src/duckdb/ub_src_function_aggregate.cpp
   src/duckdb/ub_src_function_aggregate_distributive.cpp
   src/duckdb/ub_src_function_cast.cpp
   src/duckdb/ub_src_function_cast_variant.cpp
@@ -530,6 +532,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/ub_src_main_settings.cpp
   src/duckdb/ub_src_optimizer.cpp
   src/duckdb/ub_src_optimizer_compressed_materialization.cpp
+  src/duckdb/ub_src_optimizer_duplicate_eliminated_domain.cpp
   src/duckdb/ub_src_optimizer_join_order.cpp
   src/duckdb/ub_src_optimizer_pullup.cpp
   src/duckdb/ub_src_optimizer_pushdown.cpp

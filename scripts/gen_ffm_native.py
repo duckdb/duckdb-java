@@ -2,7 +2,8 @@
 """Generates src/main/java22/org/duckdb/Capi.java: the downcall handles of the C API v2 functions that are used by the
 FFM implementation of the bindings (java.lang.foreign, JDK 22+).
 
-A function is generated if it is called as `Capi.<name>(` in the Java sources of src/main/java22.
+A function is generated if it is called as `Capi.<name>(` or is referenced as `Capi::<name>` in the Java sources of
+src/main/java22.
 
 Usage: python3 scripts/gen_ffm_native.py
 """
@@ -68,7 +69,10 @@ used = set()
 for f in glob.glob(JAVA_FFM_DIR + '/*.java'):
     if f == OUT:
         continue
-    used |= set(re.findall(r'\bCapi\.(duckdb_v2_[a-z0-9_]+)\(', open(f).read()))
+    text = open(f).read()
+    used |= set(re.findall(r'\bCapi\.(duckdb_v2_[a-z0-9_]+)\(', text))
+    # method references
+    used |= set(re.findall(r'\bCapi::(duckdb_v2_[a-z0-9_]+)\b', text))
 
 missing = sorted(n for n in used if n not in functions)
 if missing:

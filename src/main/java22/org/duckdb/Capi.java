@@ -130,6 +130,36 @@ final class Capi {
         }
     }
 
+    private static final class H_duckdb_v2_bignum_decode {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_bignum_decode", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS,
+                                                                          JAVA_LONG, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_bignum_decode(MemorySegment a0, long a1, MemorySegment a2, long a3, MemorySegment a4,
+                                       MemorySegment a5, MemorySegment a6) {
+        try {
+            return (int) H_duckdb_v2_bignum_decode.MH.invokeExact(a0, a1, a2, a3, a4, a5, a6);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_bignum_encode {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_bignum_encode", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, JAVA_BOOLEAN,
+                                                                          ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_bignum_encode(MemorySegment a0, long a1, boolean a2, MemorySegment a3, long a4,
+                                       MemorySegment a5, MemorySegment a6) {
+        try {
+            return (int) H_duckdb_v2_bignum_encode.MH.invokeExact(a0, a1, a2, a3, a4, a5, a6);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
     private static final class H_duckdb_v2_column_data_collection_append {
         static final MethodHandle MH =
             Ffm.downcall("duckdb_v2_column_data_collection_append",
@@ -226,6 +256,73 @@ final class Capi {
         }
     }
 
+    private static final class H_duckdb_v2_column_description_destroy {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_column_description_destroy", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    }
+
+    static int duckdb_v2_column_description_destroy(MemorySegment a0) {
+        try {
+            return (int) H_duckdb_v2_column_description_destroy.MH.invokeExact(a0);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_column_description_get_name {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_column_description_get_name",
+                         FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_column_description_get_name(MemorySegment a0, MemorySegment a1, MemorySegment a2,
+                                                     MemorySegment a3) {
+        try {
+            return (int) H_duckdb_v2_column_description_get_name.MH.invokeExact(a0, a1, a2, a3);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_column_description_get_type {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_column_description_get_type",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_column_description_get_type(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_column_description_get_type.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_column_description_has_default {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_column_description_has_default",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_column_description_has_default(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_column_description_has_default.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_column_description_has_generated {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_column_description_has_generated",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_column_description_has_generated(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_column_description_has_generated.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
     private static final class H_duckdb_v2_config_get_option_by_index {
         static final MethodHandle MH =
             Ffm.downcall("duckdb_v2_config_get_option_by_index",
@@ -306,6 +403,20 @@ final class Capi {
     static int duckdb_v2_connection_create(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
         try {
             return (int) H_duckdb_v2_connection_create.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_connection_describe_table {
+        static final MethodHandle MH = Ffm.downcall(
+            "duckdb_v2_connection_describe_table", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_connection_describe_table(MemorySegment a0, MemorySegment a1, MemorySegment a2,
+                                                   MemorySegment a3) {
+        try {
+            return (int) H_duckdb_v2_connection_describe_table.MH.invokeExact(a0, a1, a2, a3);
         } catch (Throwable t) {
             throw rethrow(t);
         }
@@ -644,6 +755,285 @@ final class Capi {
         }
     }
 
+    private static final class H_duckdb_v2_data_source_create {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_data_source_create", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_create(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_create.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_destroy {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_data_source_destroy", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_destroy(MemorySegment a0) {
+        try {
+            return (int) H_duckdb_v2_data_source_destroy.MH.invokeExact(a0);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_exec_get_bind_data {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_exec_get_bind_data",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_exec_get_bind_data(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_exec_get_bind_data.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_exec_get_global_state {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_exec_get_global_state",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_exec_get_global_state(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_exec_get_global_state.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_exec_get_local_state {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_exec_get_local_state",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_exec_get_local_state(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_exec_get_local_state.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_exec_get_output_chunk {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_exec_get_output_chunk",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_exec_get_output_chunk(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_exec_get_output_chunk.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_exec_get_user_data {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_exec_get_user_data",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_exec_get_user_data(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_exec_get_user_data.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_init_global_get_bind_data {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_init_global_get_bind_data",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_init_global_get_bind_data(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_init_global_get_bind_data.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_init_global_get_column_count {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_init_global_get_column_count",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_init_global_get_column_count(MemorySegment a0, MemorySegment a1,
+                                                                  MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_init_global_get_column_count.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_init_global_get_column_index {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_data_source_init_global_get_column_index",
+                         FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_init_global_get_column_index(MemorySegment a0, long a1, MemorySegment a2,
+                                                                  MemorySegment a3) {
+        try {
+            return (int) H_duckdb_v2_data_source_init_global_get_column_index.MH.invokeExact(a0, a1, a2, a3);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_init_global_get_user_data {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_init_global_get_user_data",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_init_global_get_user_data(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_init_global_get_user_data.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_init_global_set_global_state {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_init_global_set_global_state",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_init_global_set_global_state(MemorySegment a0, MemorySegment a1,
+                                                                  MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_init_global_set_global_state.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_init_global_set_max_threads {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_init_global_set_max_threads",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_init_global_set_max_threads(MemorySegment a0, long a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_init_global_set_max_threads.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_init_local_get_bind_data {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_init_local_get_bind_data",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_init_local_get_bind_data(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_init_local_get_bind_data.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_init_local_get_column_count {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_init_local_get_column_count",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_init_local_get_column_count(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_init_local_get_column_count.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_init_local_get_column_index {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_data_source_init_local_get_column_index",
+                         FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_init_local_get_column_index(MemorySegment a0, long a1, MemorySegment a2,
+                                                                 MemorySegment a3) {
+        try {
+            return (int) H_duckdb_v2_data_source_init_local_get_column_index.MH.invokeExact(a0, a1, a2, a3);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_init_local_get_user_data {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_init_local_get_user_data",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_init_local_get_user_data(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_init_local_get_user_data.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_init_local_set_local_state {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_init_local_set_local_state",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_init_local_set_local_state(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_init_local_set_local_state.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_set_exec_callback {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_set_exec_callback",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_set_exec_callback(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_set_exec_callback.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_set_init_global_callback {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_set_init_global_callback",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_set_init_global_callback(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_set_init_global_callback.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_data_source_set_init_local_callback {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_data_source_set_init_local_callback",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_data_source_set_init_local_callback(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_data_source_set_init_local_callback.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
     private static final class H_duckdb_v2_environment_create {
         static final MethodHandle MH =
             Ffm.downcall("duckdb_v2_environment_create", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
@@ -946,6 +1336,19 @@ final class Capi {
         }
     }
 
+    private static final class H_duckdb_v2_instance_get_object_cache {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_instance_get_object_cache",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_instance_get_object_cache(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_instance_get_object_cache.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
     private static final class H_duckdb_v2_instance_open_shared {
         static final MethodHandle MH =
             Ffm.downcall("duckdb_v2_instance_open_shared",
@@ -1060,6 +1463,49 @@ final class Capi {
         }
     }
 
+    private static final class H_duckdb_v2_object_cache_entry_destroy {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_object_cache_entry_destroy", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    }
+
+    static int duckdb_v2_object_cache_entry_destroy(MemorySegment a0) {
+        try {
+            return (int) H_duckdb_v2_object_cache_entry_destroy.MH.invokeExact(a0);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_object_cache_entry_get_data {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_object_cache_entry_get_data",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_object_cache_entry_get_data(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_object_cache_entry_get_data.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_object_cache_get_or_create {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_object_cache_get_or_create",
+                         FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS,
+                                               ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_object_cache_get_or_create(MemorySegment a0, MemorySegment a1, long a2, MemorySegment a3,
+                                                    long a4, MemorySegment a5, MemorySegment a6, MemorySegment a7,
+                                                    MemorySegment a8) {
+        try {
+            return (int) H_duckdb_v2_object_cache_get_or_create.MH.invokeExact(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
     private static final class H_duckdb_v2_option_destroy {
         static final MethodHandle MH =
             Ffm.downcall("duckdb_v2_option_destroy", FunctionDescriptor.of(JAVA_INT, ADDRESS));
@@ -1152,6 +1598,72 @@ final class Capi {
                                                     MemorySegment a3, long a4, MemorySegment a5, MemorySegment a6) {
         try {
             return (int) H_duckdb_v2_prepared_statement_execute.MH.invokeExact(a0, a1, a2, a3, a4, a5, a6);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_qname_create {
+        static final MethodHandle MH = Ffm.downcall(
+            "duckdb_v2_qname_create", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_qname_create(MemorySegment a0, MemorySegment a1, long a2, MemorySegment a3, MemorySegment a4) {
+        try {
+            return (int) H_duckdb_v2_qname_create.MH.invokeExact(a0, a1, a2, a3, a4);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_qname_destroy {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_qname_destroy", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    }
+
+    static int duckdb_v2_qname_destroy(MemorySegment a0) {
+        try {
+            return (int) H_duckdb_v2_qname_destroy.MH.invokeExact(a0);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_qname_get_part {
+        static final MethodHandle MH = Ffm.downcall(
+            "duckdb_v2_qname_get_part", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_qname_get_part(MemorySegment a0, long a1, MemorySegment a2, MemorySegment a3,
+                                        MemorySegment a4) {
+        try {
+            return (int) H_duckdb_v2_qname_get_part.MH.invokeExact(a0, a1, a2, a3, a4);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_qname_get_part_count {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_qname_get_part_count", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_qname_get_part_count(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_qname_get_part_count.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_qname_render {
+        static final MethodHandle MH = Ffm.downcall(
+            "duckdb_v2_qname_render", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_qname_render(MemorySegment a0, MemorySegment a1, long a2, MemorySegment a3, MemorySegment a4) {
+        try {
+            return (int) H_duckdb_v2_qname_render.MH.invokeExact(a0, a1, a2, a3, a4);
         } catch (Throwable t) {
             throw rethrow(t);
         }
@@ -1628,6 +2140,59 @@ final class Capi {
         }
     }
 
+    private static final class H_duckdb_v2_table_description_destroy {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_table_description_destroy", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    }
+
+    static int duckdb_v2_table_description_destroy(MemorySegment a0) {
+        try {
+            return (int) H_duckdb_v2_table_description_destroy.MH.invokeExact(a0);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_table_description_get_column {
+        static final MethodHandle MH =
+            Ffm.downcall("duckdb_v2_table_description_get_column",
+                         FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_table_description_get_column(MemorySegment a0, long a1, MemorySegment a2, MemorySegment a3) {
+        try {
+            return (int) H_duckdb_v2_table_description_get_column.MH.invokeExact(a0, a1, a2, a3);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_table_description_get_column_count {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_description_get_column_count",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_table_description_get_column_count(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_table_description_get_column_count.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_table_description_get_qname {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_description_get_qname",
+                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_table_description_get_qname(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try {
+            return (int) H_duckdb_v2_table_description_get_qname.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
     private static final class H_duckdb_v2_table_function_bind_add_result_column {
         static final MethodHandle MH =
             Ffm.downcall("duckdb_v2_table_function_bind_add_result_column",
@@ -1683,71 +2248,6 @@ final class Capi {
         }
     }
 
-    private static final class H_duckdb_v2_table_function_exec_get_bind_data {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_exec_get_bind_data",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_exec_get_bind_data(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_exec_get_bind_data.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_exec_get_global_state {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_exec_get_global_state",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_exec_get_global_state(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_exec_get_global_state.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_exec_get_local_state {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_exec_get_local_state",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_exec_get_local_state(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_exec_get_local_state.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_exec_get_output_chunk {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_exec_get_output_chunk",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_exec_get_output_chunk(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_exec_get_output_chunk.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_exec_get_user_data {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_exec_get_user_data",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_exec_get_user_data(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_exec_get_user_data.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
     private static final class H_duckdb_v2_table_function_get_signature {
         static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_get_signature",
                                                     FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
@@ -1756,159 +2256,6 @@ final class Capi {
     static int duckdb_v2_table_function_get_signature(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
         try {
             return (int) H_duckdb_v2_table_function_get_signature.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_init_global_get_bind_data {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_init_global_get_bind_data",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_init_global_get_bind_data(MemorySegment a0, MemorySegment a1,
-                                                                  MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_init_global_get_bind_data.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_init_global_get_column_count {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_init_global_get_column_count",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_init_global_get_column_count(MemorySegment a0, MemorySegment a1,
-                                                                     MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_init_global_get_column_count.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_init_global_get_column_index {
-        static final MethodHandle MH =
-            Ffm.downcall("duckdb_v2_table_function_init_global_get_column_index",
-                         FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_init_global_get_column_index(MemorySegment a0, long a1, MemorySegment a2,
-                                                                     MemorySegment a3) {
-        try {
-            return (int) H_duckdb_v2_table_function_init_global_get_column_index.MH.invokeExact(a0, a1, a2, a3);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_init_global_get_user_data {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_init_global_get_user_data",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_init_global_get_user_data(MemorySegment a0, MemorySegment a1,
-                                                                  MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_init_global_get_user_data.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_init_global_set_global_state {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_init_global_set_global_state",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_init_global_set_global_state(MemorySegment a0, MemorySegment a1,
-                                                                     MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_init_global_set_global_state.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_init_global_set_max_threads {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_init_global_set_max_threads",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_init_global_set_max_threads(MemorySegment a0, long a1, MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_init_global_set_max_threads.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_init_local_get_bind_data {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_init_local_get_bind_data",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_init_local_get_bind_data(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_init_local_get_bind_data.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_init_local_get_column_count {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_init_local_get_column_count",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_init_local_get_column_count(MemorySegment a0, MemorySegment a1,
-                                                                    MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_init_local_get_column_count.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_init_local_get_column_index {
-        static final MethodHandle MH =
-            Ffm.downcall("duckdb_v2_table_function_init_local_get_column_index",
-                         FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_init_local_get_column_index(MemorySegment a0, long a1, MemorySegment a2,
-                                                                    MemorySegment a3) {
-        try {
-            return (int) H_duckdb_v2_table_function_init_local_get_column_index.MH.invokeExact(a0, a1, a2, a3);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_init_local_get_user_data {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_init_local_get_user_data",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_init_local_get_user_data(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_init_local_get_user_data.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_init_local_set_local_state {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_init_local_set_local_state",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_init_local_set_local_state(MemorySegment a0, MemorySegment a1,
-                                                                   MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_init_local_set_local_state.MH.invokeExact(a0, a1, a2);
         } catch (Throwable t) {
             throw rethrow(t);
         }
@@ -1927,40 +2274,14 @@ final class Capi {
         }
     }
 
-    private static final class H_duckdb_v2_table_function_set_exec_callback {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_set_exec_callback",
+    private static final class H_duckdb_v2_table_function_set_data_source {
+        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_set_data_source",
                                                     FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
     }
 
-    static int duckdb_v2_table_function_set_exec_callback(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+    static int duckdb_v2_table_function_set_data_source(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
         try {
-            return (int) H_duckdb_v2_table_function_set_exec_callback.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_set_init_global_callback {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_set_init_global_callback",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_set_init_global_callback(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_set_init_global_callback.MH.invokeExact(a0, a1, a2);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_table_function_set_init_local_callback {
-        static final MethodHandle MH = Ffm.downcall("duckdb_v2_table_function_set_init_local_callback",
-                                                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_table_function_set_init_local_callback(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
-        try {
-            return (int) H_duckdb_v2_table_function_set_init_local_callback.MH.invokeExact(a0, a1, a2);
+            return (int) H_duckdb_v2_table_function_set_data_source.MH.invokeExact(a0, a1, a2);
         } catch (Throwable t) {
             throw rethrow(t);
         }
@@ -2317,14 +2638,14 @@ final class Capi {
         }
     }
 
-    private static final class H_duckdb_v2_value_create_utinyint {
+    private static final class H_duckdb_v2_value_create_uint {
         static final MethodHandle MH = Ffm.downcall(
-            "duckdb_v2_value_create_utinyint", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_BYTE, ADDRESS, ADDRESS));
+            "duckdb_v2_value_create_uint", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS));
     }
 
-    static int duckdb_v2_value_create_utinyint(MemorySegment a0, byte a1, MemorySegment a2, MemorySegment a3) {
+    static int duckdb_v2_value_create_uint(MemorySegment a0, int a1, MemorySegment a2, MemorySegment a3) {
         try {
-            return (int) H_duckdb_v2_value_create_utinyint.MH.invokeExact(a0, a1, a2, a3);
+            return (int) H_duckdb_v2_value_create_uint.MH.invokeExact(a0, a1, a2, a3);
         } catch (Throwable t) {
             throw rethrow(t);
         }
@@ -2379,6 +2700,19 @@ final class Capi {
     static int duckdb_v2_value_get_bigint(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
         try {
             return (int) H_duckdb_v2_value_get_bigint.MH.invokeExact(a0, a1, a2);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
+    private static final class H_duckdb_v2_value_get_blob {
+        static final MethodHandle MH = Ffm.downcall(
+            "duckdb_v2_value_get_blob", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_value_get_blob(MemorySegment a0, MemorySegment a1, MemorySegment a2, MemorySegment a3) {
+        try {
+            return (int) H_duckdb_v2_value_get_blob.MH.invokeExact(a0, a1, a2, a3);
         } catch (Throwable t) {
             throw rethrow(t);
         }

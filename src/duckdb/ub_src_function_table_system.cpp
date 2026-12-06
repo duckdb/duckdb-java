@@ -28,6 +28,8 @@
 
 #include "src/function/table/system/duckdb_grammar_extensions.cpp"
 
+#include "src/function/table/system/duckdb_index_types.cpp"
+
 #include "src/function/table/system/duckdb_indexes.cpp"
 
 #include "src/function/table/system/duckdb_keywords.cpp"
@@ -37,6 +39,8 @@
 #include "src/function/table/system/duckdb_log.cpp"
 
 #include "src/function/table/system/duckdb_log_contexts.cpp"
+
+#include "src/function/table/system/duckdb_log_types.cpp"
 
 #include "src/function/table/system/duckdb_memory.cpp"
 

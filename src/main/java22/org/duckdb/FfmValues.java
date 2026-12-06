@@ -150,16 +150,175 @@ final class FfmValues {
         }
     }
 
+    // The widest DECIMAL that is stored as a fixed-size integer, wider decimals are stored as BIGNUM blobs
+    private static final long MAX_FIXED_SIZE_DECIMAL_WIDTH = 38;
+
+    /** Negates a big-endian two's-complement integer in place: all the bits are inverted and one is added. */
+    private static void negateTwosComplement(byte[] bytes) {
+        boolean carry = true;
+        for (int i = bytes.length - 1; i >= 0; i--) {
+            int inverted = ~bytes[i] & 0xff;
+            bytes[i] = (byte) (carry ? inverted + 1 : inverted);
+            carry = carry && inverted == 0xff;
+        }
+    }
+
+    /**
+     * Decodes the storage bytes of a BIGNUM into the big-endian two's-complement bytes that a BigInteger is created
+     * from. The unscaled value of a DECIMAL that is wider than 38 digits is stored in the same form. The storage
+     * format belongs to the engine, it is only interpreted by duckdb_v2_bignum_decode.
+     */
+    private static byte[] bignumStorageToJava(MemorySegment storage, long storageLen) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment magnitudeLen = Ffm.outLong(a);
+            MemorySegment negative = a.allocate(JAVA_BOOLEAN);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_bignum_decode(storage, storageLen, Ffm.NULL, 0, magnitudeLen, negative, err), err);
+            long len = magnitudeLen.get(JAVA_LONG, 0);
+            if (len > Integer.MAX_VALUE - 1) {
+                throw new SQLException("Invalid BIGNUM storage");
+            }
+            // the magnitude is unsigned, the leading zero byte keeps its sign bit clear
+            byte[] out = new byte[(int) len + 1];
+            MemorySegment magnitude = len == 0 ? Ffm.NULL : a.allocate(len);
+            Ffm.check(Capi.duckdb_v2_bignum_decode(storage, storageLen, magnitude, len, magnitudeLen, negative, err),
+                      err);
+            if (len > 0) {
+                MemorySegment.copy(magnitude, JAVA_BYTE, 0, out, 1, (int) len);
+            }
+            if (negative.get(JAVA_BOOLEAN, 0)) {
+                negateTwosComplement(out);
+            }
+            return out;
+        }
+    }
+
+    /**
+     * Encodes the big-endian two's-complement bytes of a BigInteger (see BigInteger#toByteArray) into the storage
+     * bytes of a BIGNUM with duckdb_v2_bignum_encode.
+     */
+    private static byte[] bignumStorageFromJava(byte[] bytes) throws SQLException {
+        byte[] magnitude = bytes.clone();
+        boolean negative = magnitude.length > 0 && (magnitude[0] & 0x80) != 0;
+        if (negative) {
+            // the magnitude of a negative value always fits the same number of bytes
+            negateTwosComplement(magnitude);
+        }
+        // the magnitude must not have leading zero bytes, zero is a single zero byte
+        int skip = 0;
+        while (skip + 1 < magnitude.length && magnitude[skip] == 0) {
+            skip++;
+        }
+        int magnitudeLen = magnitude.length - skip;
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment magnitudePtr = Ffm.NULL;
+            if (magnitude.length > 0) {
+                magnitudePtr = a.allocate(magnitudeLen);
+                MemorySegment.copy(magnitude, skip, magnitudePtr, JAVA_BYTE, 0, magnitudeLen);
+            }
+            MemorySegment storageLen = Ffm.outLong(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_bignum_encode(magnitudePtr, magnitudeLen, negative, Ffm.NULL, 0, storageLen, err),
+                      err);
+            long len = storageLen.get(JAVA_LONG, 0);
+            MemorySegment storage = len == 0 ? Ffm.NULL : a.allocate(len);
+            Ffm.check(Capi.duckdb_v2_bignum_encode(magnitudePtr, magnitudeLen, negative, storage, len, storageLen, err),
+                      err);
+            return Ffm.toBytes(storage, len);
+        }
+    }
+
+    /**
+     * Reads a non-NULL value that is stored as a BIGNUM blob (a BIGNUM or a DECIMAL that is wider than 38 digits) as
+     * the big-endian two's-complement bytes of a BigInteger.
+     */
+    private static byte[] bignumBytes(MemorySegment value) throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment blob = Ffm.outPtr(a);
+            MemorySegment blobLen = Ffm.outLong(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_value_get_blob(value, blob, blobLen, err), err);
+            return bignumStorageToJava(blob.get(ADDRESS, 0), blobLen.get(JAVA_LONG, 0));
+        }
+    }
+
+    private static boolean isNull(MemorySegment value) {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment out = a.allocate(JAVA_BOOLEAN);
+            return Capi.duckdb_v2_value_is_null(value, out, Ffm.NULL) != Ffm.ERROR_NONE || out.get(JAVA_BOOLEAN, 0);
+        }
+    }
+
     static BigInteger duckdb_get_bignum(ByteBuffer value) throws SQLException {
-        return null;
+        MemorySegment val = v(value);
+        // null is returned for non-BIGNUM and NULL values
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment type = Ffm.outPtr(a);
+            if (Capi.duckdb_v2_value_get_logical_type(val, type, Ffm.NULL) != Ffm.ERROR_NONE) {
+                return null;
+            }
+            try {
+                if (FfmTypes.typeId(type.get(ADDRESS, 0)) != FfmTypes.T_BIGNUM) {
+                    return null;
+                }
+            } finally {
+                Capi.duckdb_v2_logical_type_destroy(type);
+            }
+        }
+        if (isNull(val)) {
+            return null;
+        }
+        return DuckDBBignum.toBigInteger(bignumBytes(val));
+    }
+
+    static byte[] duckdb_bignum_decode(byte[] storage) throws SQLException {
+        if (storage == null) {
+            throw new SQLException("Invalid BIGNUM storage");
+        }
+        try (Arena a = Arena.ofConfined()) {
+            return bignumStorageToJava(Ffm.bytes(a, storage), storage.length);
+        }
+    }
+
+    static byte[] duckdb_bignum_encode(byte[] twosComplement) throws SQLException {
+        if (twosComplement == null) {
+            throw new SQLException("Invalid BIGNUM value");
+        }
+        return bignumStorageFromJava(twosComplement);
     }
 
     static BigDecimal duckdb_get_decimal(ByteBuffer value) throws SQLException {
+        MemorySegment val = v(value);
         try (Arena a = Arena.ofConfined()) {
+            // A decimal that is wider than 38 digits is read exactly from its BIGNUM storage. value_get_decimal is
+            // not tried for it: that call fails, with an error that is created and formatted for every such value,
+            // when the unscaled value does not fit in 128 bits.
+            MemorySegment type = Ffm.outPtr(a);
+            boolean wide = false;
+            long wideScale = 0;
+            if (Capi.duckdb_v2_value_get_logical_type(val, type, Ffm.NULL) == Ffm.ERROR_NONE) {
+                try {
+                    MemorySegment lt = type.get(ADDRESS, 0);
+                    if (FfmTypes.typeId(lt) == FfmTypes.T_DECIMAL &&
+                        FfmTypes.decimalParam(lt, 0) > MAX_FIXED_SIZE_DECIMAL_WIDTH) {
+                        wide = true;
+                        wideScale = FfmTypes.decimalParam(lt, 1);
+                    }
+                } finally {
+                    Capi.duckdb_v2_logical_type_destroy(type);
+                }
+            }
+            if (wide) {
+                if (!isNull(val)) {
+                    return DuckDBBignum.toBigDecimal(bignumBytes(val), (int) wideScale);
+                }
+                return DuckDBHugeInt.toBigDecimal(0, 0, 0);
+            }
+            // same as in C API v1, zero is returned for non-decimal and NULL values
             MemorySegment out = a.allocate(16, 8);
             MemorySegment width = Ffm.outInt(a);
             MemorySegment scale = Ffm.outInt(a);
-            if (Capi.duckdb_v2_value_get_decimal(v(value), out, width, scale, Ffm.NULL) != Ffm.ERROR_NONE) {
+            if (Capi.duckdb_v2_value_get_decimal(val, out, width, scale, Ffm.NULL) != Ffm.ERROR_NONE) {
                 return DuckDBHugeInt.toBigDecimal(0, 0, 0);
             }
             return DuckDBHugeInt.toBigDecimal(out.get(JAVA_LONG, 0), out.get(JAVA_LONG, 8), scale.get(JAVA_INT, 0));

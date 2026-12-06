@@ -13,6 +13,7 @@ import java.lang.invoke.MethodType;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -20,8 +21,11 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The Arrow streams. An Arrow stream is a C structure with callbacks (the Arrow C stream interface), the streams that
- * are exported to the consumers and the callbacks of the table function that scans a registered stream are the upcalls
- * of the functions of this class.
+ * are exported to the consumers and the callbacks of the table functions that scan a registered stream and the rows of
+ * an exported result are the upcalls of the functions of this class.
+ *
+ * The rows of a result that is exported are not collected: the chunks of the result are passed to the scan as they
+ * are, and a result that is streamed is read when the Arrow stream is read.
  */
 final class FfmArrow {
     private FfmArrow() {
@@ -114,6 +118,118 @@ final class FfmArrow {
         }
     }
 
+    private static void destroy(MemorySegment handle, java.util.function.Consumer<MemorySegment> destroy) {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment holder = a.allocate(ADDRESS);
+            holder.set(ADDRESS, 0, handle);
+            destroy.accept(holder);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // The rows of the exported results
+    // ---------------------------------------------------------------------------------------------------------
+
+    /**
+     * The rows of a query result that are not read yet: the chunks that are fetched already, and the result that the
+     * next chunks are fetched from (when the result is streamed). The rows are read once, by the scan of the Arrow
+     * export. The source is shared by its registration, by the stream that is exported and by the scans, it is
+     * destroyed when the last of them releases it.
+     */
+    private static final class ResultSource {
+        final List<byte[]> names = new ArrayList<>();
+        // the copies of the types of the columns
+        final List<MemorySegment> types = new ArrayList<>();
+        final ArrayDeque<MemorySegment> chunks = new ArrayDeque<>();
+        MemorySegment result = Ffm.NULL;
+        boolean closed;
+        private int references = 1;
+
+        /** Releases the rows that are not read. */
+        synchronized void close() {
+            closed = true;
+            for (MemorySegment chunk : chunks) {
+                destroy(chunk, Capi::duckdb_v2_data_chunk_destroy);
+            }
+            chunks.clear();
+            if (result.address() != 0) {
+                destroy(result, Capi::duckdb_v2_result_destroy);
+                result = Ffm.NULL;
+            }
+        }
+
+        synchronized void retain() {
+            references++;
+        }
+
+        synchronized void release() {
+            if (--references > 0) {
+                return;
+            }
+            close();
+            for (MemorySegment type : types) {
+                destroy(type, Capi::duckdb_v2_logical_type_destroy);
+            }
+            types.clear();
+        }
+    }
+
+    private static final ConcurrentHashMap<Long, ResultSource> RESULT_SOURCES = new ConcurrentHashMap<>();
+
+    /**
+     * Registers the rows of a result as a source for the Arrow export, returns the id of the source. The source takes
+     * the ownership of the chunks and of the result (that can be null) when the call succeeds, the schema is borrowed.
+     */
+    static long duckdb_v2_arrow_register_result(ByteBuffer schema, ByteBuffer[] chunks, ByteBuffer result)
+        throws SQLException {
+        MemorySegment schemaPtr = Ffm.ptrNonNull(schema, "schema");
+        ResultSource source = new ResultSource();
+        boolean ok = false;
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment count = Ffm.outLong(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_schema_get_count(schemaPtr, count, err), err);
+            MemorySegment name = Ffm.outPtr(a);
+            MemorySegment nameLen = Ffm.outLong(a);
+            MemorySegment type = Ffm.outPtr(a);
+            MemorySegment copy = Ffm.outPtr(a);
+            for (long i = 0; i < count.get(JAVA_LONG, 0); i++) {
+                Ffm.check(Capi.duckdb_v2_schema_get_field(schemaPtr, i, name, nameLen, type, err), err);
+                Ffm.check(Capi.duckdb_v2_logical_type_copy(type.get(ADDRESS, 0), copy, err), err);
+                source.names.add(Ffm.toBytes(name.get(ADDRESS, 0), nameLen.get(JAVA_LONG, 0)));
+                source.types.add(copy.get(ADDRESS, 0));
+            }
+            List<MemorySegment> chunkPtrs = new ArrayList<>();
+            if (chunks != null) {
+                for (ByteBuffer chunk : chunks) {
+                    chunkPtrs.add(Ffm.ptrNonNull(chunk, "data chunk"));
+                }
+            }
+            // nothing can fail from here on, the ownership of the rows is taken
+            source.chunks.addAll(chunkPtrs);
+            if (result != null) {
+                source.result = MemorySegment.ofBuffer(result);
+            }
+            ok = true;
+        } finally {
+            if (!ok) {
+                source.release();
+            }
+        }
+        long id = NEXT_ID.getAndIncrement();
+        RESULT_SOURCES.put(id, source);
+        return id;
+    }
+
+    /** Releases the registered rows of a result, if they are not owned by an exported stream. */
+    static void duckdb_v2_arrow_release_result(long id) throws SQLException {
+        ResultSource source = RESULT_SOURCES.remove(id);
+        if (source != null) {
+            source.close();
+            source.release();
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------------------
     // The exported streams
     // ---------------------------------------------------------------------------------------------------------
@@ -125,7 +241,8 @@ final class FfmArrow {
         // the stream of the Arrow result
         final MemorySegment inner = arena.allocate(STREAM_SIZE, 8);
         ByteBuffer statement;
-        ByteBuffer collection;
+        // the rows of the result that the statement scans
+        ResultSource source;
         ByteBuffer connection;
         ByteBuffer helper;
         MemorySegment connectionKey;
@@ -144,9 +261,11 @@ final class FfmArrow {
                     FfmV2.duckdb_v2_sql_statement_destroy(statement);
                     statement = null;
                 }
-                if (collection != null) {
-                    FfmV2.duckdb_v2_column_data_collection_destroy(collection);
-                    collection = null;
+                if (source != null) {
+                    // the result that is streamed belongs to the connection that is being closed
+                    source.close();
+                    source.release();
+                    source = null;
                 }
                 if (helper != null) {
                     FfmV2.duckdb_v2_connection_destroy(helper);
@@ -276,14 +395,18 @@ final class FfmArrow {
     }
 
     /**
-     * Executes the statement (that reads the collection) on the helper connection with the Arrow result format and
-     * returns the address of the stream of the result. The stream takes the ownership of the helper connection, of
-     * the statement and of the collection when the call succeeds, conn is the connection that the stream is closed
-     * with.
+     * Executes the statement (that scans the registered rows of a result) on the helper connection with the Arrow
+     * result format and returns the address of the stream of the result. The stream takes the ownership of the helper
+     * connection, of the statement and of the registered rows when the call succeeds, conn is the connection that the
+     * stream is closed with.
      */
-    static long duckdb_v2_arrow_export_stream(ByteBuffer conn, ByteBuffer helper, ByteBuffer statement,
-                                              ByteBuffer collection, long batchSize) throws SQLException {
+    static long duckdb_v2_arrow_export_stream(ByteBuffer conn, ByteBuffer helper, ByteBuffer statement, long sourceId,
+                                              long batchSize) throws SQLException {
         MemorySegment connPtr = Ffm.ptrNonNull(conn, "connection");
+        ResultSource source = RESULT_SOURCES.get(sourceId);
+        if (source == null) {
+            throw new SQLException("Invalid Arrow export arguments");
+        }
         Exported exported = new Exported();
         try (Arena a = Arena.ofConfined()) {
             MemorySegment result = Ffm.outPtr(a);
@@ -305,8 +428,10 @@ final class FfmArrow {
             exported.arena.close();
             throw e;
         }
+        // the rows are owned by the stream from here on
+        RESULT_SOURCES.remove(sourceId);
         exported.statement = statement;
-        exported.collection = collection;
+        exported.source = source;
         exported.helper = helper;
         exported.connection = conn;
         exported.connectionKey = connPtr;
@@ -524,7 +649,7 @@ final class FfmArrow {
         try (Arena a = Arena.ofConfined()) {
             MemorySegment bind = Ffm.outPtr(a);
             MemorySegment callErr = Ffm.outPtr(a);
-            int state = Capi.duckdb_v2_table_function_init_global_get_bind_data(info, bind, callErr);
+            int state = Capi.duckdb_v2_data_source_init_global_get_bind_data(info, bind, callErr);
             if (state != Ffm.ERROR_NONE) {
                 Ffm.RawError error = Ffm.rawError(state, callErr);
                 FfmFunctions.setCallbackError(err, error.code, error.message);
@@ -550,9 +675,9 @@ final class FfmArrow {
             if (global.importer.address() == 0) {
                 return;
             }
-            Capi.duckdb_v2_table_function_init_global_set_max_threads(info, 1, Ffm.NULL);
-            state = Capi.duckdb_v2_table_function_init_global_set_global_state(info, FfmFunctions.opaque(a, global),
-                                                                               callErr);
+            Capi.duckdb_v2_data_source_init_global_set_max_threads(info, 1, Ffm.NULL);
+            state =
+                Capi.duckdb_v2_data_source_init_global_set_global_state(info, FfmFunctions.opaque(a, global), callErr);
             if (state != Ffm.ERROR_NONE) {
                 Ffm.RawError error = Ffm.rawError(state, callErr);
                 FfmFunctions.setCallbackError(err, error.code, error.message);
@@ -573,7 +698,7 @@ final class FfmArrow {
         try (Arena a = Arena.ofConfined()) {
             MemorySegment globalPtr = Ffm.outPtr(a);
             MemorySegment callErr = Ffm.outPtr(a);
-            int state = Capi.duckdb_v2_table_function_exec_get_global_state(info, globalPtr, callErr);
+            int state = Capi.duckdb_v2_data_source_exec_get_global_state(info, globalPtr, callErr);
             if (state != Ffm.ERROR_NONE) {
                 Ffm.RawError error = Ffm.rawError(state, callErr);
                 FfmFunctions.setCallbackError(err, error.code, error.message);
@@ -625,7 +750,7 @@ final class FfmArrow {
             MemorySegment imported = chunk.get(ADDRESS, 0);
             try {
                 MemorySegment output = Ffm.outPtr(a);
-                state = Capi.duckdb_v2_table_function_exec_get_output_chunk(info, output, callErr);
+                state = Capi.duckdb_v2_data_source_exec_get_output_chunk(info, output, callErr);
                 if (state != Ffm.ERROR_NONE) {
                     Ffm.RawError error = Ffm.rawError(state, callErr);
                     FfmFunctions.setCallbackError(err, error.code, error.message);
@@ -665,45 +790,235 @@ final class FfmArrow {
         }
     }
 
-    /** Registers the table function that scans the registered streams. */
-    static void duckdb_v2_arrow_register_scan_function(ByteBuffer conn) throws SQLException {
-        MemorySegment connPtr = Ffm.ptrNonNull(conn, "connection");
+    // ---------------------------------------------------------------------------------------------------------
+    // Result scan: the rows of a query result are scanned by the table function that the statement of the Arrow
+    // export selects from
+    // ---------------------------------------------------------------------------------------------------------
+
+    /** The bind data of the result scan, it shares the rows of the result. */
+    private static final class ResultScanBind implements AutoCloseable {
+        final ResultSource source;
+
+        ResultScanBind(ResultSource source) {
+            this.source = source;
+        }
+
+        @Override
+        public void close() {
+            source.release();
+        }
+    }
+
+    private static final MemorySegment RESULT_SCAN_BIND_STUB =
+        stub("resultScanBind", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS, ADDRESS),
+             MethodType.methodType(void.class, MemorySegment.class, MemorySegment.class, MemorySegment.class,
+                                   MemorySegment.class));
+    private static final MemorySegment RESULT_SCAN_INIT_STUB =
+        stub("resultScanInitGlobal", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS),
+             MethodType.methodType(void.class, MemorySegment.class, MemorySegment.class, MemorySegment.class));
+    private static final MemorySegment RESULT_SCAN_EXEC_STUB =
+        stub("resultScanExec", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS),
+             MethodType.methodType(void.class, MemorySegment.class, MemorySegment.class, MemorySegment.class));
+
+    private static void setCallbackError(MemorySegment err, int state, MemorySegment callErr) {
+        Ffm.RawError error = Ffm.rawError(state, callErr);
+        FfmFunctions.setCallbackError(err, error.code, error.message);
+    }
+
+    @SuppressWarnings("unused")
+    private static void resultScanBind(MemorySegment info, MemorySegment result, MemorySegment context,
+                                       MemorySegment err) {
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment value = Ffm.outPtr(a);
+            MemorySegment id = Ffm.outLong(a);
+            MemorySegment callErr = Ffm.outPtr(a);
+            int state = Capi.duckdb_v2_function_bind_get_arg_value(info, 0, value, callErr);
+            if (state == Ffm.ERROR_NONE) {
+                state = Capi.duckdb_v2_value_get_bigint(value.get(ADDRESS, 0), id, callErr);
+                Capi.duckdb_v2_value_destroy(value);
+            }
+            if (state != Ffm.ERROR_NONE) {
+                setCallbackError(err, state, callErr);
+                return;
+            }
+            ResultSource source = RESULT_SOURCES.get(id.get(JAVA_LONG, 0));
+            if (source == null) {
+                FfmFunctions.setCallbackError(err, ERROR_INPUT_INVALID, "This result has been released");
+                return;
+            }
+            for (int i = 0; i < source.names.size(); i++) {
+                byte[] name = source.names.get(i);
+                state = Capi.duckdb_v2_table_function_bind_add_result_column(result, Ffm.bytes(a, name), name.length,
+                                                                             source.types.get(i), callErr);
+                if (state != Ffm.ERROR_NONE) {
+                    setCallbackError(err, state, callErr);
+                    return;
+                }
+            }
+            source.retain();
+            ResultScanBind bind = new ResultScanBind(source);
+            state = Capi.duckdb_v2_function_bind_set_bind_data(info, FfmFunctions.opaque(a, bind), callErr);
+            if (state != Ffm.ERROR_NONE) {
+                bind.close();
+                setCallbackError(err, state, callErr);
+            }
+        } catch (Throwable t) {
+            FfmFunctions.setCallbackError(err, ERROR_INPUT_INVALID, String.valueOf(t.getMessage()));
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private static void resultScanInitGlobal(MemorySegment info, MemorySegment context, MemorySegment err) {
+        try {
+            // the chunks are read in the order of the result
+            Capi.duckdb_v2_data_source_init_global_set_max_threads(info, 1, Ffm.NULL);
+        } catch (Throwable t) {
+            FfmFunctions.setCallbackError(err, ERROR_INPUT_INVALID, String.valueOf(t.getMessage()));
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private static void resultScanExec(MemorySegment info, MemorySegment context, MemorySegment err) {
+        MemorySegment chunk = Ffm.NULL;
+        try (Arena a = Arena.ofConfined()) {
+            MemorySegment bindPtr = Ffm.outPtr(a);
+            MemorySegment callErr = Ffm.outPtr(a);
+            int state = Capi.duckdb_v2_data_source_exec_get_bind_data(info, bindPtr, callErr);
+            if (state != Ffm.ERROR_NONE) {
+                setCallbackError(err, state, callErr);
+                return;
+            }
+            Object bindData = FfmFunctions.objectOf(bindPtr.get(ADDRESS, 0));
+            if (!(bindData instanceof ResultScanBind)) {
+                FfmFunctions.setCallbackError(err, ERROR_INPUT_INVALID, "Invalid bind data");
+                return;
+            }
+            ResultSource source = ((ResultScanBind) bindData).source;
+            MemorySegment rows = Ffm.outLong(a);
+            long rowCount = 0;
+            synchronized (source) {
+                // the chunks without rows are skipped: an empty output chunk is the end of the scan
+                while (rowCount == 0) {
+                    if (chunk.address() != 0) {
+                        destroy(chunk, Capi::duckdb_v2_data_chunk_destroy);
+                        chunk = Ffm.NULL;
+                    }
+                    if (source.closed) {
+                        FfmFunctions.setCallbackError(err, ERROR_INPUT_INVALID, "This result has been released");
+                        return;
+                    }
+                    if (!source.chunks.isEmpty()) {
+                        chunk = source.chunks.pollFirst();
+                    } else if (source.result.address() != 0) {
+                        // the result is streamed, the query of the result is run here
+                        MemorySegment fetched = Ffm.outPtr(a);
+                        state = Capi.duckdb_v2_result_fetch_chunk(source.result, fetched, callErr);
+                        if (state != Ffm.ERROR_NONE) {
+                            setCallbackError(err, state, callErr);
+                            return;
+                        }
+                        chunk = fetched.get(ADDRESS, 0);
+                    }
+                    if (chunk.address() == 0) {
+                        return;
+                    }
+                    state = Capi.duckdb_v2_data_chunk_get_size(chunk, rows, callErr);
+                    if (state != Ffm.ERROR_NONE) {
+                        setCallbackError(err, state, callErr);
+                        return;
+                    }
+                    rowCount = rows.get(JAVA_LONG, 0);
+                }
+            }
+            // the vectors of the output share the data of the chunk, that is not copied
+            MemorySegment output = Ffm.outPtr(a);
+            state = Capi.duckdb_v2_data_source_exec_get_output_chunk(info, output, callErr);
+            if (state != Ffm.ERROR_NONE) {
+                setCallbackError(err, state, callErr);
+                return;
+            }
+            MemorySegment columns = Ffm.outLong(a);
+            Capi.duckdb_v2_data_chunk_get_vector_count(chunk, columns, Ffm.NULL);
+            MemorySegment target = Ffm.outPtr(a);
+            MemorySegment vector = Ffm.outPtr(a);
+            for (long i = 0; i < columns.get(JAVA_LONG, 0); i++) {
+                state = Capi.duckdb_v2_data_chunk_get_vector(output.get(ADDRESS, 0), i, target, callErr);
+                if (state == Ffm.ERROR_NONE) {
+                    state = Capi.duckdb_v2_data_chunk_get_vector(chunk, i, vector, callErr);
+                }
+                if (state == Ffm.ERROR_NONE) {
+                    state = Capi.duckdb_v2_vector_reference(target.get(ADDRESS, 0), vector.get(ADDRESS, 0), callErr);
+                }
+                if (state == Ffm.ERROR_NONE) {
+                    state = Capi.duckdb_v2_vector_set_size(target.get(ADDRESS, 0), rowCount, callErr);
+                }
+                if (state != Ffm.ERROR_NONE) {
+                    setCallbackError(err, state, callErr);
+                    return;
+                }
+            }
+        } catch (Throwable t) {
+            FfmFunctions.setCallbackError(err, ERROR_INPUT_INVALID, String.valueOf(t.getMessage()));
+        } finally {
+            if (chunk.address() != 0) {
+                destroy(chunk, Capi::duckdb_v2_data_chunk_destroy);
+            }
+        }
+    }
+
+    // Registers a table function with one BIGINT parameter, the scan callbacks are set on a data source: the table
+    // function keeps a copy of it
+    private static void registerScanFunction(MemorySegment connPtr, String functionName, MemorySegment bindStub,
+                                             MemorySegment initStub, MemorySegment execStub) throws SQLException {
         try (Arena a = Arena.ofConfined()) {
             MemorySegment out = Ffm.outPtr(a);
             MemorySegment err = Ffm.outPtr(a);
             Ffm.check(Capi.duckdb_v2_connection_get_factory(connPtr, out, err), err);
             MemorySegment factory = out.get(ADDRESS, 0);
-            Ffm.check(Capi.duckdb_v2_table_function_create(factory, out, err), err);
-            MemorySegment function = out.get(ADDRESS, 0);
+            MemorySegment functionHolder = Ffm.outPtr(a);
+            MemorySegment dataSourceHolder = Ffm.outPtr(a);
+            MemorySegment bigint = Ffm.outPtr(a);
             try {
-                byte[] name = "__jdbc_arrow_stream_scan".getBytes(StandardCharsets.UTF_8);
+                Ffm.check(Capi.duckdb_v2_table_function_create(factory, functionHolder, err), err);
+                MemorySegment function = functionHolder.get(ADDRESS, 0);
+                byte[] name = functionName.getBytes(StandardCharsets.UTF_8);
                 Ffm.check(Capi.duckdb_v2_table_function_set_name(function, Ffm.bytes(a, name), name.length, err), err);
-                MemorySegment bigint = Ffm.outPtr(a);
                 Ffm.check(Capi.duckdb_v2_factory_create_type_from_id(factory, TYPE_ID_BIGINT, Ffm.NULL, Ffm.NULL,
                                                                      Ffm.NULL, 0, bigint, err),
                           err);
-                try {
-                    Ffm.check(Capi.duckdb_v2_table_function_get_signature(function, out, err), err);
-                    byte[] param = "stream_id".getBytes(StandardCharsets.UTF_8);
-                    Ffm.check(Capi.duckdb_v2_function_signature_add_parameter(out.get(ADDRESS, 0), Ffm.bytes(a, param),
-                                                                              param.length, bigint.get(ADDRESS, 0),
-                                                                              Ffm.NULL, KIND_POSITIONAL_ONLY, err),
-                              err);
-                } finally {
-                    MemorySegment holder = a.allocate(ADDRESS);
-                    holder.set(ADDRESS, 0, bigint.get(ADDRESS, 0));
-                    Capi.duckdb_v2_logical_type_destroy(holder);
-                }
-                Ffm.check(Capi.duckdb_v2_table_function_set_bind_callback(function, SCAN_BIND_STUB, err), err);
-                Ffm.check(Capi.duckdb_v2_table_function_set_init_global_callback(function, SCAN_INIT_STUB, err), err);
-                Ffm.check(Capi.duckdb_v2_table_function_set_exec_callback(function, SCAN_EXEC_STUB, err), err);
+                Ffm.check(Capi.duckdb_v2_table_function_get_signature(function, out, err), err);
+                byte[] param = "id".getBytes(StandardCharsets.UTF_8);
+                Ffm.check(Capi.duckdb_v2_function_signature_add_parameter(out.get(ADDRESS, 0), Ffm.bytes(a, param),
+                                                                          param.length, bigint.get(ADDRESS, 0),
+                                                                          Ffm.NULL, KIND_POSITIONAL_ONLY, err),
+                          err);
+                Ffm.check(Capi.duckdb_v2_table_function_set_bind_callback(function, bindStub, err), err);
+                Ffm.check(Capi.duckdb_v2_data_source_create(factory, dataSourceHolder, err), err);
+                MemorySegment dataSource = dataSourceHolder.get(ADDRESS, 0);
+                Ffm.check(Capi.duckdb_v2_data_source_set_init_global_callback(dataSource, initStub, err), err);
+                Ffm.check(Capi.duckdb_v2_data_source_set_exec_callback(dataSource, execStub, err), err);
+                Ffm.check(Capi.duckdb_v2_table_function_set_data_source(function, dataSource, err), err);
                 Ffm.check(Capi.duckdb_v2_connection_register_table_function(connPtr, function, err), err);
             } finally {
-                MemorySegment holder = a.allocate(ADDRESS);
-                holder.set(ADDRESS, 0, function);
-                Capi.duckdb_v2_table_function_destroy(holder);
+                if (bigint.get(ADDRESS, 0).address() != 0) {
+                    Capi.duckdb_v2_logical_type_destroy(bigint);
+                }
+                if (dataSourceHolder.get(ADDRESS, 0).address() != 0) {
+                    Capi.duckdb_v2_data_source_destroy(dataSourceHolder);
+                }
+                if (functionHolder.get(ADDRESS, 0).address() != 0) {
+                    Capi.duckdb_v2_table_function_destroy(functionHolder);
+                }
             }
         }
+    }
+
+    /** Registers the table functions that scan the registered streams and the rows of the exported results. */
+    static void duckdb_v2_arrow_register_scan_function(ByteBuffer conn) throws SQLException {
+        MemorySegment connPtr = Ffm.ptrNonNull(conn, "connection");
+        registerScanFunction(connPtr, "__jdbc_arrow_stream_scan", SCAN_BIND_STUB, SCAN_INIT_STUB, SCAN_EXEC_STUB);
+        registerScanFunction(connPtr, "__jdbc_arrow_result_scan", RESULT_SCAN_BIND_STUB, RESULT_SCAN_INIT_STUB,
+                             RESULT_SCAN_EXEC_STUB);
     }
 
     /** Moves the stream out of the struct of Java and registers it with the connection, returns its id. */

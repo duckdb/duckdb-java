@@ -102,8 +102,6 @@ enum ErrorCode {
     DRIVER_SESSION_MARKER(2204, "DuckDBDriver", SQLState.CONNECTION_REJECTED, "Connection init marker"),
     DRIVER_NATIVE_WRAP(2205, "DuckDBDriver", SQLState.CONNECTION_UNABLE_ESTABLISH, "Native startup error"),
 
-    SINGLE_VALUE_BAD_CONNECTION(2300, "DuckDBSingleValueAppender", SQLState.CONNECTION_CLOSED, "Invalid connection"),
-
     PREPARED_CONNECTION_NULL(2400, "DuckDBPreparedStatement", SQLState.PARAMETER_INDEX_OUT_OF_RANGE,
                              "connection parameter cannot be null"),
     PREPARED_SQL_NULL(2401, "DuckDBPreparedStatement", SQLState.PARAMETER_INDEX_OUT_OF_RANGE,
@@ -222,7 +220,12 @@ enum ErrorCode {
     CHUNKED_RESULT_NATIVE(3000, "DuckDBChunkedResult", SQLState.HY000, "Query failed"),
 
     /** Fallback for a native DuckDB error whose text prefix could not be classified. */
-    NATIVE_UNDECODED(3100, "duckdb.native", SQLState.HY000, "Undecoded native DuckDB error");
+    NATIVE_UNDECODED(3100, "duckdb.native", SQLState.HY000, "Undecoded native DuckDB error"),
+
+    // ------------------------------------------------------------------
+    // RESULT VECTORS
+    // ------------------------------------------------------------------
+    VECTOR_DECIMAL_INVALID(3200, "DuckDBVector", SQLState.DATA_EXCEPTION, "Invalid DECIMAL value");
 
     private final String origin;
     private final SQLState state;

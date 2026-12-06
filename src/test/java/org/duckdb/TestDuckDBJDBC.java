@@ -50,6 +50,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
 import javax.sql.rowset.CachedRowSet;
 import javax.sql.rowset.RowSetProvider;
@@ -872,6 +873,104 @@ public class TestDuckDBJDBC {
         }
     }
 
+    public static void test_search_path_entry() throws Exception {
+        assertEquals(DuckDBCore.firstSearchPathEntry(""), emptyList());
+        assertEquals(DuckDBCore.firstSearchPathEntry("main"), singletonList("main"));
+        assertEquals(DuckDBCore.firstSearchPathEntry("db1.main"), asList("db1", "main"));
+        assertEquals(DuckDBCore.firstSearchPathEntry("db1.main,db2.sch2"), asList("db1", "main"));
+        assertEquals(DuckDBCore.firstSearchPathEntry("\"my.db\".\"my,schema\",db2.sch2"), asList("my.db", "my,schema"));
+        assertEquals(DuckDBCore.firstSearchPathEntry("\"my\"\"schema\""), singletonList("my\"schema"));
+    }
+
+    public static void test_get_set_schema_catalog_quoted_names() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            String catalog = conn.getCatalog();
+            stmt.execute("CREATE SCHEMA \"my.schema\"");
+            stmt.execute("CREATE SCHEMA \"my\"\"other,schema\"");
+            stmt.execute("ATTACH ':memory:' AS \"my.db\"");
+            stmt.execute("CREATE SCHEMA \"my.db\".sch1");
+
+            // the name of the schema is not split into a catalog and a schema
+            conn.setSchema("my.schema");
+            assertEquals(conn.getSchema(), "my.schema");
+            assertEquals(conn.getCatalog(), catalog);
+            conn.setSchema("my\"other,schema");
+            assertEquals(conn.getSchema(), "my\"other,schema");
+            assertEquals(conn.getCatalog(), catalog);
+            assertThrows(() -> conn.setSchema("sch1"), SQLException.class);
+            assertEquals(conn.getSchema(), "my\"other,schema");
+
+            conn.setCatalog("my.db");
+            assertEquals(conn.getCatalog(), "my.db");
+            assertEquals(conn.getSchema(), DuckDBConnection.DEFAULT_SCHEMA);
+            conn.setSchema("sch1");
+            assertEquals(conn.getCatalog(), "my.db");
+            assertEquals(conn.getSchema(), "sch1");
+
+            stmt.execute("USE " + catalog + ".\"my.schema\"");
+            assertEquals(conn.getCatalog(), catalog);
+            assertEquals(conn.getSchema(), "my.schema");
+            try (ResultSet rs = stmt.executeQuery("SELECT current_database(), current_schema()")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getString(1), catalog);
+                assertEquals(rs.getString(2), "my.schema");
+            }
+            // a catalog that is not attached
+            assertThrows(() -> conn.setCatalog("sch1"), SQLException.class);
+            assertEquals(conn.getCatalog(), catalog);
+        }
+    }
+
+    public static void test_get_schema_catalog_streaming_result() throws Exception {
+        Properties config = new Properties();
+        config.put(JDBC_STREAM_RESULTS, true);
+        try (Connection conn = DriverManager.getConnection(JDBC_URL, config); Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE SCHEMA sch1");
+            stmt.execute("SET schema = 'sch1'");
+            long count = 100000;
+            try (ResultSet rs = stmt.executeQuery("SELECT i FROM range(" + count + ") t(i)")) {
+                assertTrue(rs.next());
+                // the current schema and catalog are read without a query, the result that is streamed stays open
+                assertEquals(conn.getSchema(), "sch1");
+                assertEquals(conn.getCatalog(), "memory");
+                assertEquals(conn.getMetaData().getConnection().getSchema(), "sch1");
+                long rows = 1;
+                long sum = rs.getLong(1);
+                while (rs.next()) {
+                    rows++;
+                    sum += rs.getLong(1);
+                }
+                assertEquals(rows, count);
+                assertEquals(sum, count * (count - 1) / 2);
+            }
+        }
+    }
+
+    public static void test_get_schema_catalog_aborted_transaction() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL)) {
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute("CREATE SCHEMA sch1");
+                stmt.execute("CREATE TABLE tab1 (col1 INTEGER PRIMARY KEY)");
+                stmt.execute("INSERT INTO tab1 VALUES (42)");
+                stmt.execute("SET schema = 'sch1'");
+            }
+            conn.setAutoCommit(false);
+            try (Statement stmt = conn.createStatement()) {
+                assertThrows(() -> stmt.execute("INSERT INTO main.tab1 VALUES (42)"), SQLException.class);
+            }
+            try (Statement stmt = conn.createStatement()) {
+                String message = assertThrows(() -> stmt.execute("SELECT 42"), SQLException.class);
+                assertTrue(message.contains("transaction is aborted"), message);
+            }
+            // no query is run to read the current schema and catalog
+            assertEquals(conn.getSchema(), "sch1");
+            assertEquals(conn.getCatalog(), "memory");
+            conn.rollback();
+            assertEquals(conn.getSchema(), "sch1");
+            assertEquals(conn.getCatalog(), "memory");
+        }
+    }
+
     public static void test_get_schema() throws Exception {
         DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
 
@@ -1018,6 +1117,40 @@ public class TestDuckDBJDBC {
 
                 rs.next();
                 assertEquals(rs.getString(1), "bob\u0000r");
+            }
+        }
+    }
+
+    public static void test_instance_cache_db_address() throws Exception {
+        try (TempDirectory dir = new TempDirectory()) {
+            // the paths of the databases have the same hash code
+            String path1 = dir.path().resolve("Aa.db").toString();
+            String path2 = dir.path().resolve("BB.db").toString();
+            assertEquals(path1.hashCode(), path2.hashCode());
+            try (DuckDBConnection conn1 = DriverManager.getConnection(JDBC_URL + path1).unwrap(DuckDBConnection.class);
+                 DuckDBConnection conn2 = DriverManager.getConnection(JDBC_URL + path2).unwrap(DuckDBConnection.class);
+                 DuckDBConnection conn3 = DriverManager.getConnection(JDBC_URL + path1).unwrap(DuckDBConnection.class);
+                 DuckDBConnection dup = conn2.duplicate()) {
+                assertTrue(conn1.dbAddress != 0);
+                assertTrue(conn2.dbAddress != 0);
+                // different databases
+                assertTrue(conn1.dbAddress != conn2.dbAddress);
+                // the same database
+                assertEquals(conn1.dbAddress, conn3.dbAddress);
+                assertEquals(conn2.dbAddress, dup.dbAddress);
+            }
+            // the instance is destroyed with its last connection, a new instance is not the same database
+            long address1;
+            try (DuckDBConnection conn1 =
+                     DriverManager.getConnection(JDBC_URL + path1).unwrap(DuckDBConnection.class)) {
+                address1 = conn1.dbAddress;
+            }
+            try (DuckDBConnection conn1 = DriverManager.getConnection(JDBC_URL + path1).unwrap(DuckDBConnection.class);
+                 DuckDBConnection conn2 =
+                     DriverManager.getConnection(JDBC_URL + path2).unwrap(DuckDBConnection.class)) {
+                assertTrue(conn1.dbAddress != address1);
+                assertTrue(conn2.dbAddress != address1);
+                assertTrue(conn1.dbAddress != conn2.dbAddress);
             }
         }
     }
@@ -1961,34 +2094,39 @@ public class TestDuckDBJDBC {
             stmt.cancel();
             String message = thread.get(1, TimeUnit.SECONDS);
             assertEquals(message, "INTERRUPT Error: Interrupted!");
+        } finally {
+            service.shutdownNow();
         }
     }
 
     public static void test_lots_of_races() throws Exception {
         try (Connection connection = DriverManager.getConnection(JDBC_URL)) {
             ExecutorService executorService = Executors.newFixedThreadPool(10);
-
-            List<Callable<Object>> tasks = Collections.nCopies(1000, () -> {
-                try {
-                    try (PreparedStatement ps = connection.prepareStatement(
-                             "SELECT count(*) FROM information_schema.tables WHERE table_name = 'test' LIMIT 1;")) {
-                        ps.execute();
-                    }
-                } catch (SQLException e) {
-                    throw new RuntimeException(e);
-                }
-                return null;
-            });
-            List<Future<Object>> results = executorService.invokeAll(tasks);
-
             try {
-                for (Future<Object> future : results) {
-                    future.get();
+                List<Callable<Object>> tasks = Collections.nCopies(1000, () -> {
+                    try {
+                        try (PreparedStatement ps = connection.prepareStatement(
+                                 "SELECT count(*) FROM information_schema.tables WHERE table_name = 'test' LIMIT 1;")) {
+                            ps.execute();
+                        }
+                    } catch (SQLException e) {
+                        throw new RuntimeException(e);
+                    }
+                    return null;
+                });
+                List<Future<Object>> results = executorService.invokeAll(tasks);
+
+                try {
+                    for (Future<Object> future : results) {
+                        future.get();
+                    }
+                } catch (java.util.concurrent.ExecutionException ee) {
+                    assertEquals(
+                        ee.getCause().getCause().getMessage(),
+                        "Invalid Input Error: Attempting to execute an unsuccessful or closed pending query result");
                 }
-            } catch (java.util.concurrent.ExecutionException ee) {
-                assertEquals(
-                    ee.getCause().getCause().getMessage(),
-                    "Invalid Input Error: Attempting to execute an unsuccessful or closed pending query result");
+            } finally {
+                executorService.shutdownNow();
             }
         }
     }
@@ -2378,6 +2516,180 @@ public class TestDuckDBJDBC {
         }
     }
 
+    private static Path writeCsv(Path dir) throws Exception {
+        Files.createDirectories(dir);
+        Path file = dir.resolve("data.csv");
+        Files.write(file, "a\n42\n".getBytes(UTF_8));
+        return file;
+    }
+
+    private static String csvQuery(Path file) {
+        return "SELECT a FROM read_csv('" + file.toString().replace("'", "''") + "')";
+    }
+
+    // The connection can read the allowed file and nothing else
+    private static void assertSandboxed(Connection conn, Path allowedFile, Path forbiddenFile) throws Exception {
+        try (Statement stmt = conn.createStatement()) {
+            try (ResultSet rs = stmt.executeQuery("SELECT current_setting('enable_external_access')")) {
+                assertTrue(rs.next());
+                assertFalse(rs.getBoolean(1));
+            }
+            try (ResultSet rs = stmt.executeQuery(csvQuery(allowedFile))) {
+                assertTrue(rs.next());
+                assertEquals(rs.getInt(1), 42);
+                assertFalse(rs.next());
+            }
+        }
+        // a statement is closed when its query fails
+        try (Statement stmt = conn.createStatement()) {
+            String message = assertThrows(() -> stmt.executeQuery(csvQuery(forbiddenFile)), SQLException.class);
+            assertTrue(message.contains("Permission Error"), message);
+        }
+        try (Statement stmt = conn.createStatement()) {
+            String message = assertThrows(() -> stmt.execute("SET enable_external_access = true"), SQLException.class);
+            // the configuration can be locked as well
+            assertTrue(message.contains("Cannot enable external access") || message.contains("locked"), message);
+        }
+    }
+
+    public static void test_allowed_directories_external_access_disabled() throws Exception {
+        try (TempDirectory dir = new TempDirectory()) {
+            Path allowedFile = writeCsv(dir.path().resolve("allowed"));
+            Path forbiddenFile = writeCsv(dir.path().resolve("forbidden"));
+
+            // the usual sandboxing setup, in any order of the properties
+            Properties config = new Properties();
+            config.put("enable_external_access", false);
+            config.put("allowed_directories", singletonList(allowedFile.getParent().toString()));
+            try (Connection conn = DriverManager.getConnection(JDBC_URL, config)) {
+                assertSandboxed(conn, allowedFile, forbiddenFile);
+            }
+
+            Properties configPaths = new Properties();
+            configPaths.put("allowed_paths", singletonList(allowedFile.toString()));
+            configPaths.put("enable_external_access", "false");
+            try (Connection conn = DriverManager.getConnection(JDBC_URL, configPaths)) {
+                assertSandboxed(conn, allowedFile, forbiddenFile);
+            }
+
+            // the external access that stays enabled is not changed
+            Properties configEnabled = new Properties();
+            configEnabled.put("enable_external_access", true);
+            configEnabled.put("allowed_directories", singletonList(allowedFile.getParent().toString()));
+            try (Connection conn = DriverManager.getConnection(JDBC_URL, configEnabled);
+                 Statement stmt = conn.createStatement()) {
+                try (ResultSet rs = stmt.executeQuery("SELECT current_setting('enable_external_access')")) {
+                    assertTrue(rs.next());
+                    assertTrue(rs.getBoolean(1));
+                }
+                try (ResultSet rs = stmt.executeQuery(csvQuery(forbiddenFile))) {
+                    assertTrue(rs.next());
+                }
+            }
+
+            // an invalid value is reported
+            Properties configInvalid = new Properties();
+            configInvalid.put("enable_external_access", "not_a_boolean");
+            configInvalid.put("allowed_directories", singletonList(allowedFile.getParent().toString()));
+            String message =
+                assertThrows(() -> DriverManager.getConnection(JDBC_URL, configInvalid), SQLException.class);
+            assertTrue(message.contains("enable_external_access"), message);
+        }
+    }
+
+    // The entries of a list option are passed as they are: with the backslashes (the separators of a Windows path)
+    // and the quotes
+    public static void test_allowed_directories_special_characters() throws Exception {
+        try (TempDirectory dir = new TempDirectory()) {
+            Path forbiddenFile = writeCsv(dir.path().resolve("forbidden"));
+            for (String name : new String[] {"plain", "it's", "back\\slash", "quote's\\back\\slash"}) {
+                // the backslash is a part of the name of the directory, or the separator of two directories
+                Path allowedFile = writeCsv(dir.path().resolve(name));
+                Properties config = new Properties();
+                config.put("enable_external_access", false);
+                config.put("allowed_directories", asList(allowedFile.getParent().toString(), "other"));
+                try (Connection conn = DriverManager.getConnection(JDBC_URL, config)) {
+                    assertSandboxed(conn, allowedFile, forbiddenFile);
+                }
+
+                Properties configPaths = new Properties();
+                configPaths.put("enable_external_access", false);
+                configPaths.put("allowed_paths", singletonList(allowedFile.toString()));
+                try (Connection conn = DriverManager.getConnection(JDBC_URL, configPaths)) {
+                    assertSandboxed(conn, allowedFile, forbiddenFile);
+                }
+            }
+        }
+    }
+
+    public static void test_allowed_directories_external_access_disabled_cached_instance() throws Exception {
+        try (TempDirectory dir = new TempDirectory()) {
+            Path allowedFile = writeCsv(dir.path().resolve("allowed"));
+            Path forbiddenFile = writeCsv(dir.path().resolve("forbidden"));
+            String url = JDBC_URL + dir.path().resolve("sandboxed.db");
+
+            Properties config = new Properties();
+            config.put("enable_external_access", false);
+            config.put("allowed_directories", singletonList(allowedFile.getParent().toString()));
+            try (DuckDBConnection conn1 = DriverManager.getConnection(url, config).unwrap(DuckDBConnection.class);
+                 Statement stmt = conn1.createStatement()) {
+                assertSandboxed(conn1, allowedFile, forbiddenFile);
+                // the database itself stays accessible
+                stmt.execute("CREATE TABLE tab1 (col1 INTEGER)");
+                stmt.execute("INSERT INTO tab1 VALUES (42)");
+                stmt.execute("CHECKPOINT");
+                // the instance is shared by the connections with the same properties
+                try (DuckDBConnection conn2 = DriverManager.getConnection(url, config).unwrap(DuckDBConnection.class)) {
+                    assertEquals(conn1.dbAddress, conn2.dbAddress);
+                    assertSandboxed(conn2, allowedFile, forbiddenFile);
+                }
+            }
+
+            // an instance with the external access enabled is not shared with a connection that disables it
+            String urlOpen = JDBC_URL + dir.path().resolve("open.db");
+            try (Connection conn1 = DriverManager.getConnection(urlOpen)) {
+                String message = assertThrows(() -> DriverManager.getConnection(urlOpen, config), SQLException.class);
+                assertTrue(message.contains("different configuration"), message);
+                assertTrue(conn1.isValid(0));
+            }
+            try (Connection conn = DriverManager.getConnection(urlOpen, config)) {
+                assertSandboxed(conn, allowedFile, forbiddenFile);
+            }
+        }
+    }
+
+    public static void test_lock_configuration_with_runtime_options() throws Exception {
+        try (TempDirectory dir = new TempDirectory()) {
+            Path allowedFile = writeCsv(dir.path().resolve("allowed"));
+            Path forbiddenFile = writeCsv(dir.path().resolve("forbidden"));
+
+            Properties config = new Properties();
+            config.put("lock_configuration", true);
+            config.put("enable_external_access", false);
+            config.put("allowed_directories", singletonList(allowedFile.getParent().toString()));
+            config.put(JDBC_STREAM_RESULTS, true);
+            config.put("threads", 1);
+            for (String url : new String[] {JDBC_URL, JDBC_URL + dir.path().resolve("locked.db")}) {
+                try (Connection conn = DriverManager.getConnection(url, config);
+                     Statement stmt = conn.createStatement()) {
+                    try (ResultSet rs = stmt.executeQuery("SELECT current_setting('enable_external_access'), "
+                                                          + "current_setting('lock_configuration'), "
+                                                          + "current_setting('jdbc_stream_results'), "
+                                                          + "current_setting('threads')")) {
+                        assertTrue(rs.next());
+                        assertFalse(rs.getBoolean(1));
+                        assertTrue(rs.getBoolean(2));
+                        assertTrue(rs.getBoolean(3));
+                        assertEquals(rs.getInt(4), 1);
+                    }
+                    assertSandboxed(conn, allowedFile, forbiddenFile);
+                    String message = assertThrows(() -> stmt.execute("SET threads = 2"), SQLException.class);
+                    assertTrue(message.contains("locked"), message);
+                }
+            }
+        }
+    }
+
     public static void test_client_config_retained_on_dup() throws Exception {
         try (Connection conn = DriverManager.getConnection(JDBC_URL)) {
             try (Statement stmt1 = conn.createStatement()) {
@@ -2454,31 +2766,46 @@ public class TestDuckDBJDBC {
             stmt.execute("INSERT INTO test_fib1 values(1, 0, 1)");
             stmt.execute("SET enable_progress_bar = true");
 
+            // The query is cancelled as soon as it reports the progress (in tens of milliseconds),
+            // its bound is set to run it for about a second on a fast machine.
+            AtomicBoolean queryFinished = new AtomicBoolean(false);
             ExecutorService executorService = Executors.newSingleThreadExecutor();
-            Future<QueryProgress> future = executorService.submit(() -> {
-                try {
-                    Thread.sleep(2000);
+            try {
+                Future<QueryProgress> future = executorService.submit(() -> {
+                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
                     QueryProgress qp = stmt.getQueryProgress();
-                    stmt.cancel();
+                    while (qp.getPercentage() <= 0 && !queryFinished.get() && System.nanoTime() < deadline) {
+                        Thread.sleep(10);
+                        qp = stmt.getQueryProgress();
+                    }
+                    // Cancel is a no-op when it is called before the query is started,
+                    // keep cancelling until the query is finished.
+                    while (!queryFinished.get()) {
+                        stmt.cancel();
+                        Thread.sleep(10);
+                    }
                     return qp;
-                } catch (Exception e) {
-                    e.printStackTrace();
-                    return null;
+                });
+                String message;
+                try {
+                    message = assertThrows(
+                        ()
+                            -> stmt.executeQuery("WITH RECURSIVE cte AS NOT MATERIALIZED ("
+                                                 + "SELECT * from test_fib1 UNION ALL SELECT cte.i + 1, cte.f, "
+                                                 + "cte.p + cte.f from cte WHERE cte.i < 1000000) "
+                                                 + "SELECT avg(f) FROM cte"),
+                        SQLException.class);
+                } finally {
+                    queryFinished.set(true);
                 }
-            });
-            assertThrows(()
-                             -> stmt.executeQuery("WITH RECURSIVE cte AS NOT MATERIALIZED ("
-                                                  + "SELECT * from test_fib1 UNION ALL SELECT cte.i + 1, cte.f, "
-                                                  + "cte.p + cte.f from cte WHERE cte.i < 1000000000) "
-                                                  + "SELECT avg(f) FROM cte"),
-                         SQLException.class);
-
-            QueryProgress qpRunning = future.get();
-            assertNotNull(qpRunning);
-            // cannot be reliable asserted under ASan
-            if (qpRunning.getPercentage() > 0) {
+                QueryProgress qpRunning = future.get(60, TimeUnit.SECONDS);
+                assertTrue(message.contains("Interrupted!"), message);
+                assertNotNull(qpRunning);
+                assertTrue(qpRunning.getPercentage() > 0);
                 assertTrue(qpRunning.getRowsProcessed() > 0);
                 assertTrue(qpRunning.getTotalRowsToProcess() > 0);
+            } finally {
+                executorService.shutdownNow();
             }
 
             assertThrows(stmt::getQueryProgress, SQLException.class);
@@ -2683,14 +3010,13 @@ public class TestDuckDBJDBC {
             Class<?> clazz = Class.forName("org.duckdb." + arg1);
             statusCode = runTests(new String[0], clazz);
         } else {
-            statusCode =
-                runTests(args, TestDuckDBJDBC.class, TestAppender.class, TestAppenderCollection.class,
-                         TestAppenderCollection2D.class, TestAppenderComposite.class, TestSingleValueAppender.class,
-                         TestBatch.class, TestBindings.class, TestChunkedResult.class, TestClosure.class,
-                         TestGeneratedKeysResultSet.class, TestJfrEvents.class, TestMetadata.class, TestNoLib.class,
-                         TestSpatial.class, TestParameterMetadata.class, TestPrepare.class, TestResults.class,
-                         TestScalarFunctions.class, TestSessionInit.class, TestTableFunctions.class,
-                         TestTimestamp.class, TestVariant.class, TestErrorCodes.class);
+            statusCode = runTests(
+                args, TestDuckDBJDBC.class, TestAppender.class, TestAppenderCollection.class,
+                TestAppenderCollection2D.class, TestAppenderComposite.class, TestBatch.class, TestBindings.class,
+                TestChunkedResult.class, TestClosure.class, TestGeneratedKeysResultSet.class, TestJfrEvents.class,
+                TestMetadata.class, TestNoLib.class, TestSpatial.class, TestParameterMetadata.class, TestPrepare.class,
+                TestResults.class, TestScalarFunctions.class, TestSessionInit.class, TestTableFunctions.class,
+                TestTimestamp.class, TestVariant.class, TestErrorCodes.class, TestWideDecimal.class);
         }
         System.exit(statusCode);
     }

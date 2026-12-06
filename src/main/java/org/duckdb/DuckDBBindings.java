@@ -236,6 +236,12 @@ public class DuckDBBindings {
 
     static native BigInteger duckdb_get_bignum(ByteBuffer value);
 
+    // BIGNUM storage bytes to the big-endian two's-complement bytes of a BigInteger
+    static native byte[] duckdb_bignum_decode(byte[] storage) throws SQLException;
+
+    // the big-endian two's-complement bytes of a BigInteger to BIGNUM storage bytes
+    static native byte[] duckdb_bignum_encode(byte[] twosComplement) throws SQLException;
+
     static native BigDecimal duckdb_get_decimal(ByteBuffer value);
 
     static native float duckdb_get_float(ByteBuffer value);
@@ -437,6 +443,10 @@ public class DuckDBBindings {
     // the returned value is owned by the caller
     static native ByteBuffer duckdb_v2_value_variant_to_value(ByteBuffer value) throws SQLException;
 
+    // the value and the type are borrowed, the returned value is owned by the caller
+    static native ByteBuffer duckdb_v2_value_cast(ByteBuffer factory, ByteBuffer value, ByteBuffer type)
+        throws SQLException;
+
     // the returned type is owned by the caller
     static native ByteBuffer duckdb_v2_value_get_logical_type(ByteBuffer value) throws SQLException;
 
@@ -472,6 +482,55 @@ public class DuckDBBindings {
     // binds the collection to the statement under the name, the collection must outlive the statement executions
     static native void duckdb_v2_statement_add_collection(ByteBuffer statement, byte[] name, ByteBuffer collection,
                                                           byte[][] column_names) throws SQLException;
+
+    // object cache
+
+    // the returned object cache is borrowed from the instance
+    static native ByteBuffer duckdb_v2_instance_get_object_cache(ByteBuffer instance) throws SQLException;
+
+    // returns the bytes of the entry, that is created with the given bytes (and is never evicted) if there is none
+    static native byte[] duckdb_v2_object_cache_get_or_create(ByteBuffer cache, byte[] type, byte[] key, byte[] data)
+        throws SQLException;
+
+    // qualified names and table descriptions
+
+    // creates a qualified name from one to three parts, outermost first, it is owned by the caller
+    static native ByteBuffer duckdb_v2_qname_create(byte[][] parts) throws SQLException;
+
+    static native void duckdb_v2_qname_destroy(ByteBuffer qname) throws SQLException;
+
+    static native long duckdb_v2_qname_get_part_count(ByteBuffer qname) throws SQLException;
+
+    static native byte[] duckdb_v2_qname_get_part(ByteBuffer qname, long index) throws SQLException;
+
+    // the name as SQL text, its parts are quoted where the identifiers require it
+    static native byte[] duckdb_v2_qname_render(ByteBuffer qname) throws SQLException;
+
+    // resolves the name of the table like SQL does, the returned description is owned by the caller
+    static native ByteBuffer duckdb_v2_connection_describe_table(ByteBuffer conn, ByteBuffer qname) throws SQLException;
+
+    static native void duckdb_v2_table_description_destroy(ByteBuffer description) throws SQLException;
+
+    // the resolved name of the table, it is owned by the caller
+    static native ByteBuffer duckdb_v2_table_description_get_qname(ByteBuffer description) throws SQLException;
+
+    // counts all the columns in the declared order, the generated columns included
+    static native long duckdb_v2_table_description_get_column_count(ByteBuffer description) throws SQLException;
+
+    // the returned column description is owned by the caller
+    static native ByteBuffer duckdb_v2_table_description_get_column(ByteBuffer description, long index)
+        throws SQLException;
+
+    static native void duckdb_v2_column_description_destroy(ByteBuffer column) throws SQLException;
+
+    static native byte[] duckdb_v2_column_description_get_name(ByteBuffer column) throws SQLException;
+
+    // the returned type is borrowed from the column description and must not be destroyed
+    static native ByteBuffer duckdb_v2_column_description_get_type(ByteBuffer column) throws SQLException;
+
+    static native boolean duckdb_v2_column_description_has_default(ByteBuffer column) throws SQLException;
+
+    static native boolean duckdb_v2_column_description_has_generated(ByteBuffer column) throws SQLException;
 
     // environments, instances and connections
 
@@ -560,13 +619,23 @@ public class DuckDBBindings {
 
     // Arrow export
 
-    // Executes the statement (that reads the collection) on the helper connection with the Arrow result format and
-    // returns the address of the ArrowArrayStream. The stream owns the helper connection, the statement and the
-    // collection (the stream is released by its consumer), conn is the connection that the stream is closed with.
-    static native long duckdb_v2_arrow_export_stream(ByteBuffer conn, ByteBuffer helper, ByteBuffer statement,
-                                                     ByteBuffer collection, long batch_size) throws SQLException;
+    // Registers the rows of a result that are not read yet as a source for the Arrow export: the chunks that are
+    // fetched already and the result (can be null) that the next chunks are fetched from. Returns the id of the
+    // source, that owns the chunks and the result. The schema is borrowed.
+    static native long duckdb_v2_arrow_register_result(ByteBuffer schema, ByteBuffer[] chunks, ByteBuffer result)
+        throws SQLException;
 
-    // registers the table function that scans the registered Arrow streams
+    // releases the registered rows of a result, if they are not owned by an exported stream
+    static native void duckdb_v2_arrow_release_result(long id);
+
+    // Executes the statement (that scans the registered rows of a result) on the helper connection with the Arrow
+    // result format and returns the address of the ArrowArrayStream. The stream owns the helper connection, the
+    // statement and the rows (the stream is released by its consumer), conn is the connection that the stream is
+    // closed with.
+    static native long duckdb_v2_arrow_export_stream(ByteBuffer conn, ByteBuffer helper, ByteBuffer statement,
+                                                     long source_id, long batch_size) throws SQLException;
+
+    // registers the table functions that scan the registered Arrow streams and the rows of the exported results
     static native void duckdb_v2_arrow_register_scan_function(ByteBuffer conn) throws SQLException;
 
     // moves the stream (the address of an ArrowArrayStream) out of its struct and registers it, returns its id
@@ -687,8 +756,8 @@ public class DuckDBBindings {
         DUCKDB_TYPE_TIMESTAMP_TZ(31, 8),
         // enum type, only useful as logical type
         DUCKDB_TYPE_ANY(34),
-        // duckdb_varint
-        DUCKDB_TYPE_VARINT(35),
+        // duckdb_bignum, also the storage of the decimals wider than 38 digits
+        DUCKDB_TYPE_VARINT(35, 16),
         // enum type, only useful as logical type
         DUCKDB_TYPE_SQLNULL(36),
         // enum type, only useful as logical type

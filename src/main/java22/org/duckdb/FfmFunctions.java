@@ -139,6 +139,14 @@ final class FfmFunctions {
         return res;
     }
 
+    /** Fills the opaque user data that is passed by the pointer with the registered object. */
+    static void fillOpaque(MemorySegment opaque, Object object) {
+        MemorySegment res = opaque.reinterpret(24);
+        res.set(ADDRESS, 0, MemorySegment.ofAddress(register(object)));
+        res.set(ADDRESS, 8, DESTROY_STUB);
+        res.set(ADDRESS, 16, Ffm.NULL);
+    }
+
     /** Sets the error of the C API callback, err is the pointer of the error info handle. */
     static void setCallbackError(MemorySegment err, int code, String message) {
         if (err.address() == 0) {
@@ -776,7 +784,7 @@ final class FfmFunctions {
     private static void tableInitGlobal(MemorySegment info, MemorySegment context, MemorySegment err) {
         try (Arena a = Arena.ofConfined()) {
             MemorySegment userPtr = Ffm.outPtr(a);
-            Capi.duckdb_v2_table_function_init_global_get_user_data(info, userPtr, Ffm.NULL);
+            Capi.duckdb_v2_data_source_init_global_get_user_data(info, userPtr, Ffm.NULL);
             TableUser user = user(userPtr.get(ADDRESS, 0));
             if (user == null || user.callback == null) {
                 setCallbackError(err, ERROR_INPUT_INVALID, "Table function callback not found");
@@ -795,7 +803,7 @@ final class FfmFunctions {
                 return;
             }
             MemorySegment callErr = Ffm.outPtr(a);
-            int state = Capi.duckdb_v2_table_function_init_global_set_global_state(
+            int state = Capi.duckdb_v2_data_source_init_global_set_global_state(
                 info, opaque(a, new State(init.initData)), callErr);
             if (state != Ffm.ERROR_NONE) {
                 setError(err, Ffm.rawError(state, callErr));
@@ -809,7 +817,7 @@ final class FfmFunctions {
     private static void tableInitLocal(MemorySegment info, MemorySegment context, MemorySegment err) {
         try (Arena a = Arena.ofConfined()) {
             MemorySegment userPtr = Ffm.outPtr(a);
-            Capi.duckdb_v2_table_function_init_local_get_user_data(info, userPtr, Ffm.NULL);
+            Capi.duckdb_v2_data_source_init_local_get_user_data(info, userPtr, Ffm.NULL);
             TableUser user = user(userPtr.get(ADDRESS, 0));
             if (user == null || user.callback == null) {
                 setCallbackError(err, ERROR_INPUT_INVALID, "Table function callback not found");
@@ -828,8 +836,8 @@ final class FfmFunctions {
                 return;
             }
             MemorySegment callErr = Ffm.outPtr(a);
-            int state = Capi.duckdb_v2_table_function_init_local_set_local_state(
-                info, opaque(a, new State(init.initData)), callErr);
+            int state = Capi.duckdb_v2_data_source_init_local_set_local_state(info, opaque(a, new State(init.initData)),
+                                                                              callErr);
             if (state != Ffm.ERROR_NONE) {
                 setError(err, Ffm.rawError(state, callErr));
             }
@@ -842,7 +850,7 @@ final class FfmFunctions {
     private static void tableExec(MemorySegment info, MemorySegment context, MemorySegment err) {
         try (Arena a = Arena.ofConfined()) {
             MemorySegment userPtr = Ffm.outPtr(a);
-            Capi.duckdb_v2_table_function_exec_get_user_data(info, userPtr, Ffm.NULL);
+            Capi.duckdb_v2_data_source_exec_get_user_data(info, userPtr, Ffm.NULL);
             TableUser user = user(userPtr.get(ADDRESS, 0));
             if (user == null || user.callback == null) {
                 setCallbackError(err, ERROR_INPUT_INVALID, "Table function callback not found");
@@ -850,7 +858,7 @@ final class FfmFunctions {
             }
             MemorySegment output = Ffm.outPtr(a);
             MemorySegment callErr = Ffm.outPtr(a);
-            int state = Capi.duckdb_v2_table_function_exec_get_output_chunk(info, output, callErr);
+            int state = Capi.duckdb_v2_data_source_exec_get_output_chunk(info, output, callErr);
             if (state != Ffm.ERROR_NONE) {
                 setError(err, Ffm.rawError(state, callErr));
                 return;
@@ -1003,15 +1011,27 @@ final class FfmFunctions {
                         return 1;
                     }
                 }
-                if (!ok(Capi.duckdb_v2_table_function_set_bind_callback(function, TABLE_BIND_STUB, Ffm.NULL)) ||
-                    !ok(Capi.duckdb_v2_table_function_set_init_global_callback(function, TABLE_INIT_GLOBAL_STUB,
-                                                                               Ffm.NULL)) ||
-                    (spec.hasLocalInit && !ok(Capi.duckdb_v2_table_function_set_init_local_callback(
-                                              function, TABLE_INIT_LOCAL_STUB, Ffm.NULL))) ||
-                    !ok(Capi.duckdb_v2_table_function_set_exec_callback(function, TABLE_EXEC_STUB, Ffm.NULL)) ||
-                    !ok(Capi.duckdb_v2_table_function_set_projection_pushdown(function, spec.projectionPushdown,
-                                                                              Ffm.NULL))) {
+                // the scan callbacks are set on a data source, the table function keeps a copy of it,
+                // data source callbacks get the user data of the table function as the data source has none
+                MemorySegment dataSource = Ffm.outPtr(a);
+                if (!ok(Capi.duckdb_v2_data_source_create(factory, dataSource, Ffm.NULL))) {
                     return 1;
+                }
+                try {
+                    MemorySegment source = dataSource.get(ADDRESS, 0);
+                    if (!ok(Capi.duckdb_v2_data_source_set_init_global_callback(source, TABLE_INIT_GLOBAL_STUB,
+                                                                                Ffm.NULL)) ||
+                        (spec.hasLocalInit && !ok(Capi.duckdb_v2_data_source_set_init_local_callback(
+                                                  source, TABLE_INIT_LOCAL_STUB, Ffm.NULL))) ||
+                        !ok(Capi.duckdb_v2_data_source_set_exec_callback(source, TABLE_EXEC_STUB, Ffm.NULL)) ||
+                        !ok(Capi.duckdb_v2_table_function_set_bind_callback(function, TABLE_BIND_STUB, Ffm.NULL)) ||
+                        !ok(Capi.duckdb_v2_table_function_set_data_source(function, source, Ffm.NULL)) ||
+                        !ok(Capi.duckdb_v2_table_function_set_projection_pushdown(function, spec.projectionPushdown,
+                                                                                  Ffm.NULL))) {
+                        return 1;
+                    }
+                } finally {
+                    Capi.duckdb_v2_data_source_destroy(dataSource);
                 }
                 // the user data owns the callback and the copies of the types of the named parameters
                 TableUser user = new TableUser();
@@ -1140,8 +1160,8 @@ final class FfmFunctions {
             MemorySegment out = Ffm.outPtr(a);
             MemorySegment err = Ffm.outPtr(a);
             int state = init.global.address() != 0
-                            ? Capi.duckdb_v2_table_function_init_global_get_bind_data(init.global, out, err)
-                            : Capi.duckdb_v2_table_function_init_local_get_bind_data(init.local, out, err);
+                            ? Capi.duckdb_v2_data_source_init_global_get_bind_data(init.global, out, err)
+                            : Capi.duckdb_v2_data_source_init_local_get_bind_data(init.local, out, err);
             Ffm.check(state, err);
             return stateObject(out.get(ADDRESS, 0));
         }
@@ -1160,8 +1180,8 @@ final class FfmFunctions {
             MemorySegment out = Ffm.outLong(a);
             MemorySegment err = Ffm.outPtr(a);
             int state = init.global.address() != 0
-                            ? Capi.duckdb_v2_table_function_init_global_get_column_count(init.global, out, err)
-                            : Capi.duckdb_v2_table_function_init_local_get_column_count(init.local, out, err);
+                            ? Capi.duckdb_v2_data_source_init_global_get_column_count(init.global, out, err)
+                            : Capi.duckdb_v2_data_source_init_local_get_column_count(init.local, out, err);
             Ffm.check(state, err);
             return out.get(JAVA_LONG, 0);
         }
@@ -1176,15 +1196,15 @@ final class FfmFunctions {
             MemorySegment count = Ffm.outLong(a);
             MemorySegment idx = Ffm.outLong(a);
             if (init.global.address() != 0) {
-                if (Capi.duckdb_v2_table_function_init_global_get_column_count(init.global, count, Ffm.NULL) ==
+                if (Capi.duckdb_v2_data_source_init_global_get_column_count(init.global, count, Ffm.NULL) ==
                         Ffm.ERROR_NONE &&
                     columnIndex < count.get(JAVA_LONG, 0)) {
-                    Capi.duckdb_v2_table_function_init_global_get_column_index(init.global, columnIndex, idx, Ffm.NULL);
+                    Capi.duckdb_v2_data_source_init_global_get_column_index(init.global, columnIndex, idx, Ffm.NULL);
                 }
-            } else if (Capi.duckdb_v2_table_function_init_local_get_column_count(init.local, count, Ffm.NULL) ==
+            } else if (Capi.duckdb_v2_data_source_init_local_get_column_count(init.local, count, Ffm.NULL) ==
                            Ffm.ERROR_NONE &&
                        columnIndex < count.get(JAVA_LONG, 0)) {
-                Capi.duckdb_v2_table_function_init_local_get_column_index(init.local, columnIndex, idx, Ffm.NULL);
+                Capi.duckdb_v2_data_source_init_local_get_column_index(init.local, columnIndex, idx, Ffm.NULL);
             }
             return idx.get(JAVA_LONG, 0);
         }
@@ -1197,7 +1217,7 @@ final class FfmFunctions {
         }
         try (Arena a = Arena.ofConfined()) {
             MemorySegment err = Ffm.outPtr(a);
-            Ffm.check(Capi.duckdb_v2_table_function_init_global_set_max_threads(init.global, maxThreads, err), err);
+            Ffm.check(Capi.duckdb_v2_data_source_init_global_set_max_threads(init.global, maxThreads, err), err);
         }
     }
 
@@ -1212,7 +1232,7 @@ final class FfmFunctions {
         try (Arena a = Arena.ofConfined()) {
             MemorySegment out = Ffm.outPtr(a);
             MemorySegment err = Ffm.outPtr(a);
-            Ffm.check(Capi.duckdb_v2_table_function_exec_get_bind_data(function.info, out, err), err);
+            Ffm.check(Capi.duckdb_v2_data_source_exec_get_bind_data(function.info, out, err), err);
             return stateObject(out.get(ADDRESS, 0));
         }
     }
@@ -1222,7 +1242,7 @@ final class FfmFunctions {
         try (Arena a = Arena.ofConfined()) {
             MemorySegment out = Ffm.outPtr(a);
             MemorySegment err = Ffm.outPtr(a);
-            Ffm.check(Capi.duckdb_v2_table_function_exec_get_global_state(function.info, out, err), err);
+            Ffm.check(Capi.duckdb_v2_data_source_exec_get_global_state(function.info, out, err), err);
             return stateObject(out.get(ADDRESS, 0));
         }
     }
@@ -1235,7 +1255,7 @@ final class FfmFunctions {
         try (Arena a = Arena.ofConfined()) {
             MemorySegment out = Ffm.outPtr(a);
             MemorySegment err = Ffm.outPtr(a);
-            Ffm.check(Capi.duckdb_v2_table_function_exec_get_local_state(function.info, out, err), err);
+            Ffm.check(Capi.duckdb_v2_data_source_exec_get_local_state(function.info, out, err), err);
             return stateObject(out.get(ADDRESS, 0));
         }
     }
