@@ -1,25 +1,52 @@
 name: 'Linux Tests Host'
-description: 'Linux test run in host OS'
+description: >-
+  Linux test run in host OS. The JDK of the JAVA_LATEST_HOME environment variable (see setup-jdk-corretto)
+  runs the tests two times: with the JNI bindings and with the FFM bindings of the multi-release jar.
 
 runs:
   using: "composite"
   steps:
-    - name: Setup JDK
-      uses: actions/setup-java@v6
-      with:
-        distribution: 'corretto'
-        java-version: '27'
-
-    - name: Tests Host
+    - name: Tests Host (JNI)
       shell: bash
       run: |
+        : "${JAVA_LATEST_HOME:?JAVA_LATEST_HOME is not set}"
         cat /etc/os-release
+        export PATH="${JAVA_LATEST_HOME}/bin:${PATH}"
+        which java
         java -version
-        java                                                \
+        # the FFM classes of the multi-release jar are not used
+        java -Djdk.util.jar.enableMultiRelease=false                                \
           -cp ./build/release/duckdb_jdbc_tests.jar:./build/release/duckdb_jdbc.jar \
           org.duckdb.TestDuckDBJDBC
 
-    - name: Arrow Tests Host
+    - name: Tests Host (FFM)
       shell: bash
       run: |
+        export PATH="${JAVA_LATEST_HOME}/bin:${PATH}"
+        which java
+        java -version
+        java --enable-native-access=ALL-UNNAMED                                     \
+          -cp ./build/release/duckdb_jdbc_tests.jar:./build/release/duckdb_jdbc.jar \
+          org.duckdb.TestDuckDBJDBC
+
+    - name: Arrow Tests Host (JNI)
+      shell: bash
+      env:
+        JDK_JAVA_OPTIONS: '-Djdk.util.jar.enableMultiRelease=false'
+      run: |
+        export JAVA_HOME="${JAVA_LATEST_HOME}"
+        export PATH="${JAVA_LATEST_HOME}/bin:${PATH}"
+        which java
+        java -version
+        ./src/test/external/test_arrow.sh
+
+    - name: Arrow Tests Host (FFM)
+      shell: bash
+      env:
+        JDK_JAVA_OPTIONS: '--enable-native-access=ALL-UNNAMED'
+      run: |
+        export JAVA_HOME="${JAVA_LATEST_HOME}"
+        export PATH="${JAVA_LATEST_HOME}/bin:${PATH}"
+        which java
+        java -version
         ./src/test/external/test_arrow.sh

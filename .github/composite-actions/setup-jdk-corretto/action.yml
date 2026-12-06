@@ -1,0 +1,123 @@
+name: 'Setup JDK Corretto'
+description: >-
+  Downloads Amazon Corretto JDK from its permanent URL, checks the SHA-256 checksum of the download and sets
+  the environment variable to the home directory of the JDK. PATH is not changed.
+inputs:
+  version:
+    description: 'Major version of the JDK, for example 8 or 25'
+    required: true
+  env_name:
+    description: 'Name of the environment variable that is set to the home directory of the JDK'
+    required: false
+    default: 'JAVA_HOME'
+  arch:
+    description: >-
+      Architecture and OS of the JDK as they are named in the Corretto downloads, for example
+      x64-linux, aarch64-linux, x64-alpine, aarch64-alpine, x64-macos, aarch64-macos or x64-windows
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup JDK Corretto
+      shell: bash
+      env:
+        JDK_VERSION: ${{ inputs.version }}
+        JDK_ENV_NAME: ${{ inputs.env_name }}
+        JDK_ARCH: ${{ inputs.arch }}
+      run: |
+        set -euo pipefail
+
+        if ! [[ "${JDK_VERSION}" =~ ^[0-9]+$ ]]; then
+          echo "Invalid JDK version: '${JDK_VERSION}'" >&2
+          exit 1
+        fi
+        if ! [[ "${JDK_ARCH}" =~ ^[a-z0-9]+-[a-z]+$ ]]; then
+          echo "Invalid JDK arch: '${JDK_ARCH}'" >&2
+          exit 1
+        fi
+        if ! [[ "${JDK_ENV_NAME}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+          echo "Invalid environment variable name: '${JDK_ENV_NAME}'" >&2
+          exit 1
+        fi
+
+        # Windows downloads are ZIP archives, all the other ones are tarballs
+        if [[ "${JDK_ARCH}" == *-windows ]]; then
+          EXT=zip
+        else
+          EXT=tar.gz
+        fi
+        FILE="amazon-corretto-${JDK_VERSION}-${JDK_ARCH}-jdk.${EXT}"
+        URL="https://corretto.aws/downloads/latest/${FILE}"
+        CHECKSUM_URL="https://corretto.aws/downloads/latest_sha256/${FILE}"
+
+        # RUNNER_TEMP is a Windows path on Windows
+        TEMP_DIR="${RUNNER_TEMP}"
+        if command -v cygpath > /dev/null; then
+          TEMP_DIR="$(cygpath -u "${RUNNER_TEMP}")"
+        fi
+        DIR="${TEMP_DIR}/setup-jdk-corretto/${JDK_VERSION}-${JDK_ARCH}"
+        rm -rf "${DIR}"
+        mkdir -p "${DIR}"
+
+        # only HTTPS is allowed (redirects included), the certificates are verified
+        download() {
+          curl --fail --silent --show-error --location \
+            --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            --retry 3 --retry-delay 5 \
+            --output "$2" "$1"
+        }
+
+        echo "Downloading ${URL}"
+        download "${URL}" "${DIR}/${FILE}"
+        download "${CHECKSUM_URL}" "${DIR}/${FILE}.sha256"
+
+        # the checksum file has the hex digest only
+        EXPECTED="$(tr -d '[:space:]' < "${DIR}/${FILE}.sha256" | tr 'A-F' 'a-f')"
+        if ! [[ "${EXPECTED}" =~ ^[0-9a-f]{64}$ ]]; then
+          echo "Invalid checksum file: ${CHECKSUM_URL}" >&2
+          exit 1
+        fi
+        if command -v sha256sum > /dev/null; then
+          ACTUAL="$(sha256sum "${DIR}/${FILE}" | cut -d ' ' -f 1)"
+        else
+          ACTUAL="$(shasum -a 256 "${DIR}/${FILE}" | cut -d ' ' -f 1)"
+        fi
+        # sha256sum of Git Bash marks binary files with a leading backslash in some cases
+        ACTUAL="${ACTUAL#\\}"
+        if [[ "${ACTUAL}" != "${EXPECTED}" ]]; then
+          echo "Checksum mismatch for ${FILE}: expected ${EXPECTED}, actual ${ACTUAL}" >&2
+          exit 1
+        fi
+        echo "SHA-256 checksum is correct: ${ACTUAL}"
+
+        mkdir "${DIR}/jdk"
+        if [[ "${EXT}" == zip ]]; then
+          unzip -q "${DIR}/${FILE}" -d "${DIR}/jdk"
+        else
+          tar -xzf "${DIR}/${FILE}" -C "${DIR}/jdk"
+        fi
+        rm "${DIR}/${FILE}" "${DIR}/${FILE}.sha256"
+
+        # the home directory is the one that has bin/javac, it is Contents/Home on macOS
+        JAVAC="$(find "${DIR}/jdk" -maxdepth 6 -type f \( -name javac -o -name javac.exe \) -path '*/bin/*' -print -quit)"
+        if [[ -z "${JAVAC}" ]]; then
+          echo "JDK home directory is not found in ${FILE}" >&2
+          exit 1
+        fi
+        JDK_HOME="$(cd "$(dirname "${JAVAC}")/.." && pwd)"
+
+        # the variable has a Windows path on Windows
+        JDK_HOME_ENV="${JDK_HOME}"
+        if [[ "${JDK_ARCH}" == *-windows ]] && command -v cygpath > /dev/null; then
+          JDK_HOME_ENV="$(cygpath -w "${JDK_HOME}")"
+        fi
+        echo "${JDK_ENV_NAME}=${JDK_HOME_ENV}" >> "${GITHUB_ENV}"
+        echo "${JDK_ENV_NAME}=${JDK_HOME_ENV}"
+
+        # a JDK for musl libc cannot be run on a host with glibc, it is run in an Alpine container
+        if [[ "${JDK_ARCH}" == *-alpine ]] && ! (ldd --version 2>&1 | grep -qi musl); then
+          echo "JDK for Alpine Linux is not run on this host, 'java -version' is skipped"
+        else
+          "${JDK_HOME}/bin/java" -version 2>&1
+        fi

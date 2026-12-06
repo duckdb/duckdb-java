@@ -14,7 +14,7 @@ public class TestNoLib {
     private static Path javaExe() {
         String javaHomeProp = System.getProperty("java.home");
         Path javaHome = Paths.get(javaHomeProp);
-        boolean isWindows = "windows".equals(DuckDBNative.osName());
+        boolean isWindows = "windows".equals(DuckDBLibrary.osName());
         return isWindows ? javaHome.resolve("bin/java.exe") : javaHome.resolve("bin/java");
     }
 
@@ -33,7 +33,7 @@ public class TestNoLib {
     }
 
     private static String platformLibName() throws Exception {
-        String os = DuckDBNative.osName();
+        String os = DuckDBLibrary.osName();
         switch (os) {
         case "windows":
             return "duckdb_java.dll";
@@ -46,7 +46,7 @@ public class TestNoLib {
         }
     }
     private static Path nativeLibPathInBuildTree(Path buildDir) throws SQLException {
-        String libName = DuckDBNative.nativeLibName();
+        String libName = DuckDBLibrary.nativeLibName();
         Path libPath = buildDir.resolve(libName);
         if (Files.exists(libPath)) {
             return libPath;
@@ -63,7 +63,7 @@ public class TestNoLib {
 
     public static void test_nolib_next_to_jar() throws Exception {
         try (TempDirectory td = new TempDirectory()) {
-            Path dir = DuckDBNative.currentJarDir();
+            Path dir = DuckDBLibrary.currentJarDir();
             Path nativeLib = nativeLibPathInBuildTree(dir);
             Files.copy(dir.resolve("duckdb_jdbc_nolib.jar"), td.path().resolve("duckdb_jdbc_nolib.jar"));
             Files.copy(dir.resolve("duckdb_jdbc_tests.jar"), td.path().resolve("duckdb_jdbc_tests.jar"));
@@ -77,7 +77,7 @@ public class TestNoLib {
 
     public static void test_nolib_by_name() throws Exception {
         try (TempDirectory td = new TempDirectory()) {
-            Path dir = DuckDBNative.currentJarDir();
+            Path dir = DuckDBLibrary.currentJarDir();
             Path nativeLib = nativeLibPathInBuildTree(dir);
             Files.copy(dir.resolve("duckdb_jdbc_nolib.jar"), td.path().resolve("duckdb_jdbc_nolib.jar"));
             Files.copy(dir.resolve("duckdb_jdbc_tests.jar"), td.path().resolve("duckdb_jdbc_tests.jar"));

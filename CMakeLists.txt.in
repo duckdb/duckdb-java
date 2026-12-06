@@ -1,5 +1,25 @@
 # Java and JNI
 
+# Two JDKs are used by the build, they can be the same one:
+# - JAVA_JNI: JDK 8+, it compiles the driver, the JNI bindings and the tests, and it has the JNI headers of the native
+#   library. It is the JDK of the JAVA_JNI_HOME environment variable, otherwise the JDK that CMake detects (JAVA_HOME).
+# - JAVA_FFM: JDK 25+, it compiles the FFM bindings. It is the JDK of the JAVA_FFM_HOME environment variable,
+#   otherwise JAVA_JNI. The configuration fails when it is older than JDK 25 or older than JAVA_JNI.
+# The class files have the version of the JDK that compiles them: the driver runs on the JDK of JAVA_JNI and later
+# ones, it uses the FFM bindings on the JDK of JAVA_FFM and later ones.
+
+set(JAVA_FFM_MIN_VERSION 25)
+
+if(NOT "$ENV{JAVA_JNI_HOME}" STREQUAL "")
+  # JAVA_HOME is the variable that the Java and JNI modules of CMake read
+  file(TO_CMAKE_PATH "$ENV{JAVA_JNI_HOME}" JAVA_HOME)
+  if(NOT IS_DIRECTORY "${JAVA_HOME}")
+    message(FATAL_ERROR "JAVA_JNI_HOME is not a directory: ${JAVA_HOME}")
+  endif()
+  # the compiler of the Java language of the project is detected with the environment variable
+  set(ENV{JAVA_HOME} "${JAVA_HOME}")
+endif()
+
 find_package(Java 1.8)
 
 set(JAVA_AWT_LIBRARY NotNeeded)
@@ -16,11 +36,61 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 option(ENABLE_ADDRESS_SANITIZER "Enable address sanitizer." FALSE)
 
 if(NOT JNI_FOUND OR NOT Java_FOUND)
-  message(FATAL_ERROR "No compatible Java/JNI found")
+  message(FATAL_ERROR "JAVA_JNI is not found: set JAVA_JNI_HOME to JDK 8 or later")
 endif()
 
-if(NOT(Java_VERSION_MAJOR STREQUAL "1" AND Java_VERSION_MINOR STREQUAL "8"))
-  message(WARNING "JDK ${Java_VERSION} is used to compile the Java part of the driver, resulting binaries will NOT be compatible with JDK 8.")
+set(JAVAC_JNI ${Java_JAVAC_EXECUTABLE})
+set(JAR_JNI ${Java_JAR_EXECUTABLE})
+if(Java_VERSION_MAJOR STREQUAL "1")
+  set(JAVA_JNI_VERSION ${Java_VERSION_MINOR})
+else()
+  set(JAVA_JNI_VERSION ${Java_VERSION_MAJOR})
+endif()
+
+if(NOT JAVA_JNI_VERSION EQUAL 8)
+  message(WARNING "JDK ${Java_VERSION} is used as JAVA_JNI to compile the driver, resulting binaries will NOT be compatible with JDK 8.")
+endif()
+
+# JAVA_FFM_HOME is kept in the cache, so the variable is not required when the build directory is configured again
+if(NOT "$ENV{JAVA_FFM_HOME}" STREQUAL "")
+  file(TO_CMAKE_PATH "$ENV{JAVA_FFM_HOME}" JAVA_FFM_HOME_ENV)
+  set(JAVA_FFM_HOME "${JAVA_FFM_HOME_ENV}" CACHE PATH "JDK that compiles the FFM bindings" FORCE)
+endif()
+if(JAVA_FFM_HOME)
+  set(JAVA_FFM_EXE_SUFFIX "")
+  if(CMAKE_HOST_WIN32)
+    set(JAVA_FFM_EXE_SUFFIX ".exe")
+  endif()
+  set(JAVAC_FFM "${JAVA_FFM_HOME}/bin/javac${JAVA_FFM_EXE_SUFFIX}")
+  set(JAR_FFM "${JAVA_FFM_HOME}/bin/jar${JAVA_FFM_EXE_SUFFIX}")
+  if(NOT EXISTS "${JAVAC_FFM}")
+    message(FATAL_ERROR "JAVA_FFM_HOME has no Java compiler: ${JAVAC_FFM}")
+  endif()
+  # javac prints its version as "javac 25.0.1", JDK 8 prints "javac 1.8.0_472" to stderr
+  execute_process(COMMAND ${JAVAC_FFM} -version OUTPUT_VARIABLE JAVAC_FFM_VERSION ERROR_VARIABLE JAVAC_FFM_VERSION)
+  string(STRIP "${JAVAC_FFM_VERSION}" JAVAC_FFM_VERSION)
+  if(NOT JAVAC_FFM_VERSION MATCHES "javac ([0-9]+)")
+    message(FATAL_ERROR "Cannot detect the version of the JDK of JAVA_FFM_HOME: '${JAVAC_FFM_VERSION}' (${JAVAC_FFM})")
+  endif()
+  set(JAVA_FFM_VERSION ${CMAKE_MATCH_1})
+  if(JAVA_FFM_VERSION LESS JAVA_FFM_MIN_VERSION)
+    message(FATAL_ERROR "JDK ${JAVA_FFM_MIN_VERSION} or later is required as JAVA_FFM to compile the FFM bindings, JAVA_FFM_HOME is '${JAVAC_FFM_VERSION}' (${JAVAC_FFM})")
+  endif()
+else()
+  set(JAVAC_FFM ${JAVAC_JNI})
+  set(JAR_FFM ${JAR_JNI})
+  set(JAVA_FFM_VERSION ${JAVA_JNI_VERSION})
+  if(JAVA_FFM_VERSION LESS JAVA_FFM_MIN_VERSION)
+    message(FATAL_ERROR "JDK ${JAVA_FFM_MIN_VERSION} or later is required as JAVA_FFM to compile the FFM bindings, JAVA_JNI is JDK ${Java_VERSION} (${JAVAC_JNI}): set JAVA_FFM_HOME to JDK ${JAVA_FFM_MIN_VERSION} or later")
+  endif()
+endif()
+
+if(JAVA_FFM_VERSION LESS JAVA_JNI_VERSION)
+  message(FATAL_ERROR "JAVA_FFM must not be older than JAVA_JNI: JAVA_FFM is JDK ${JAVA_FFM_VERSION} (${JAVAC_FFM}), JAVA_JNI is JDK ${JAVA_JNI_VERSION} (${JAVAC_JNI})")
+endif()
+
+if(JAVA_FFM_VERSION GREATER JAVA_FFM_MIN_VERSION)
+  message(WARNING "JDK ${JAVA_FFM_VERSION} is used as JAVA_FFM to compile the FFM bindings, resulting binaries will NOT use the FFM bindings on JDK older than ${JAVA_FFM_VERSION}.")
 endif()
 
 include(UseJava)
@@ -107,15 +177,39 @@ endif()
 
 # Java compilation
 
-file(GLOB_RECURSE JAVA_SRC_FILES src/main/java/org/duckdb/*.java)
+# The driver, the JNI bindings and the tests are compiled with JAVA_JNI (add_jar uses the JDK that CMake has detected).
+# The jar of the driver is an intermediate one (java_jni/duckdb_jdbc_jni.jar), the FFM bindings are added to its copies
+# when the jars are packed.
+
+file(GLOB_RECURSE JAVA_JNI_SRC_FILES src/main/java/org/duckdb/*.java)
 file(GLOB_RECURSE JAVA_TEST_FILES src/test/java/org/duckdb/*.java)
 set(CMAKE_JAVA_COMPILE_FLAGS -encoding utf-8 -g -Xlint:all)
+message(STATUS "Driver and JNI bindings are compiled with ${JAVAC_JNI} (JDK ${JAVA_JNI_VERSION})")
 
-add_jar(duckdb_jdbc_nolib ${JAVA_SRC_FILES} META-INF/services/java.sql.Driver
+add_jar(duckdb_jdbc_jni ${JAVA_JNI_SRC_FILES} META-INF/services/java.sql.Driver
         META-INF/native-image/org.duckdb/duckdb_jdbc/reachability-metadata.json
         MANIFEST META-INF/MANIFEST.MF
+        OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/java_jni
         GENERATE_NATIVE_HEADERS duckdb-native)
-add_jar(duckdb_jdbc_tests ${JAVA_TEST_FILES} INCLUDE_JARS duckdb_jdbc_nolib)
+get_target_property(JAVA_JNI_JAR duckdb_jdbc_jni JAR_FILE)
+add_jar(duckdb_jdbc_tests ${JAVA_TEST_FILES} INCLUDE_JARS duckdb_jdbc_jni)
+
+# Implementation of the bindings for the JDK of JAVA_FFM and later ones: the C API of the native library is called
+# directly with the Foreign Function and Memory API, without JNI. The classes are compiled with JAVA_FFM and are packed
+# into the multi-release jars as META-INF/versions/<version of JAVA_FFM>, older JDKs use JNI.
+
+file(GLOB_RECURSE JAVA_FFM_SRC_FILES src/main/java22/org/duckdb/*.java)
+message(STATUS "FFM bindings are compiled with ${JAVAC_FFM} (JDK ${JAVA_FFM_VERSION})")
+
+add_custom_command(
+  OUTPUT java_ffm/classes.stamp
+  DEPENDS duckdb_jdbc_jni ${JAVA_JNI_JAR} ${JAVA_FFM_SRC_FILES}
+  COMMAND ${CMAKE_COMMAND} -E remove_directory java_ffm/classes
+  COMMAND ${CMAKE_COMMAND} -E make_directory java_ffm/classes
+  COMMAND ${JAVAC_FFM} -encoding utf-8 -g -Xlint:-restricted,-try -cp ${JAVA_JNI_JAR} -d java_ffm/classes
+          ${JAVA_FFM_SRC_FILES}
+  COMMAND ${CMAKE_COMMAND} -E touch java_ffm/classes.stamp)
+add_custom_target(duckdb_jdbc_ffm DEPENDS java_ffm/classes.stamp)
 
 
 # main shared lib compilation
@@ -240,13 +334,21 @@ set_target_properties(duckdb_java PROPERTIES PREFIX "lib")
 
 # JAR packing
 
+# duckdb_jdbc_nolib.jar: the driver without the native library
+# duckdb_jdbc.jar: the driver with the native library
+# Both are multi-release jars, the FFM bindings are added to them as the classes of the version of JAVA_FFM.
+
 add_custom_command(
   OUTPUT dummy_jdbc_target
-  DEPENDS duckdb_java duckdb_jdbc_nolib duckdb_jdbc_tests
+  DEPENDS duckdb_java duckdb_jdbc_jni duckdb_jdbc_tests duckdb_jdbc_ffm
+  COMMAND ${CMAKE_COMMAND} -E copy
+          ${JAVA_JNI_JAR}
+          duckdb_jdbc_nolib.jar
+  COMMAND ${JAR_FFM} uf duckdb_jdbc_nolib.jar --release ${JAVA_FFM_VERSION} -C java_ffm/classes .
   COMMAND ${CMAKE_COMMAND} -E copy
           duckdb_jdbc_nolib.jar
           duckdb_jdbc.jar
-  COMMAND ${Java_JAR_EXECUTABLE} uf duckdb_jdbc.jar -C
+  COMMAND ${JAR_JNI} uf duckdb_jdbc.jar -C
           $<TARGET_FILE_DIR:duckdb_java> $<TARGET_FILE_NAME:duckdb_java>)
 
 add_custom_target(jdbc ALL DEPENDS dummy_jdbc_target)
