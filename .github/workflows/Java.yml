@@ -105,6 +105,10 @@ jobs:
         run: |
           nm ./build/release/libduckdb_java.so_linux_amd64 | grep jemalloc || exit 1
 
+      - name: Check FFM classes
+        run: |
+          unzip -l build/release/duckdb_jdbc.jar | grep -q 'META-INF/versions/25/org/duckdb/Ffm.class'
+
       - name: Check Module Name
         run: |
           export PATH="${JAVA_FFM_HOME}/bin:${PATH}"
@@ -279,50 +283,6 @@ jobs:
           java -version
           java ${{ github.workspace }}/src/test/external/RunGraalNativeImage.java \
             ${{ github.workspace }}/src/test/external/graal
-
-  java-linux-amd64-ffm:
-    name: Linux FFM (amd64, JDK 25)
-    runs-on: ${{ github.repository_owner == 'duckdb' && 'namespace-profile-linux-x64' || 'ubuntu-latest' }}
-    needs: java-linux-amd64
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          ref: ${{ inputs.git_ref }}
-
-      - name: Setup JDK 8 (JNI)
-        uses: ./.github/composite-actions/setup-jdk-corretto
-        with:
-          version: '8'
-          env_name: JAVA_JNI_HOME
-          arch: x64-linux
-
-      - name: Setup JDK 25 (FFM)
-        uses: ./.github/composite-actions/setup-jdk-corretto
-        with:
-          version: '25'
-          env_name: JAVA_FFM_HOME
-          arch: x64-linux
-
-      - name: Build
-        if: ${{ inputs.skip_tests != 'true' }}
-        run: |
-          sudo apt-get install -y ninja-build
-          make release GEN=ninja
-
-      - name: Check Java 25 FFM classes
-        if: ${{ inputs.skip_tests != 'true' }}
-        run: |
-          unzip -l build/release/duckdb_jdbc.jar | grep -q 'META-INF/versions/25/org/duckdb/Ffm.class'
-
-      - name: Java Tests (FFM)
-        if: ${{ inputs.skip_tests != 'true' }}
-        run: |
-          export PATH="${JAVA_FFM_HOME}/bin:${PATH}"
-          which java
-          java -version
-          java --enable-native-access=ALL-UNNAMED -cp build/release/duckdb_jdbc.jar:build/release/duckdb_jdbc_tests.jar \
-            org.duckdb.TestDuckDBJDBC
 
   java-linux-amd64-spark:
     name: Linux Spark (amd64)
@@ -944,6 +904,11 @@ jobs:
             ccache \
             -y --force --no-progress
 
+      - name: Find Visual Studio
+        uses: ./.github/composite-actions/find-visual-studio
+        with:
+          vcvars: vcvars64.bat
+
       - name: Setup JDK 8 (JNI)
         uses: ./.github/composite-actions/setup-jdk-corretto
         with:
@@ -975,7 +940,7 @@ jobs:
       - name: Build
         shell: cmd
         run: |
-          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          call "%VCVARS_PATH%"
           mkdir build
           cd build
           mkdir release
@@ -992,7 +957,7 @@ jobs:
       - name: List Symbols
         shell: cmd
         run: |
-          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          call "%VCVARS_PATH%"
           dumpbin.exe /imports build\release\libduckdb_java.so_windows_amd64
           dumpbin.exe /exports build\release\libduckdb_java.so_windows_amd64
 
@@ -1033,6 +998,18 @@ jobs:
             ccache \
             -y --force --no-progress
 
+      - name: Check Host Architecture
+        shell: bash
+        run: |
+          # the arm64 binaries are cross-compiled on an amd64 host, with the amd64 tools and with the amd64 JDK
+          echo "Runner architecture: ${{ runner.arch }}"
+          test "${{ runner.arch }}" = "X64"
+
+      - name: Find Visual Studio
+        uses: ./.github/composite-actions/find-visual-studio
+        with:
+          vcvars: vcvarsamd64_arm64.bat
+
       - name: Setup JDK 8 (JNI)
         uses: ./.github/composite-actions/setup-jdk-corretto
         with:
@@ -1064,7 +1041,7 @@ jobs:
       - name: Build
         shell: cmd
         run: |
-          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsamd64_arm64.bat"
+          call "%VCVARS_PATH%"
           mkdir build
           cd build
           mkdir release
@@ -1081,7 +1058,7 @@ jobs:
       - name: List Symbols
         shell: cmd
         run: |
-          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsamd64_arm64.bat"
+          call "%VCVARS_PATH%"
           dumpbin.exe /imports build\release\libduckdb_java.so_windows_arm64
           dumpbin.exe /exports build\release\libduckdb_java.so_windows_arm64
 

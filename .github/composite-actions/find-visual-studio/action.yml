@@ -1,0 +1,41 @@
+name: 'Find Visual Studio'
+description: >-
+  Finds the C++ tools of Visual Studio 2026 or, when it is not installed, of Visual Studio 2022 and sets
+  the VCVARS_PATH environment variable to the path of the script that sets up their environment.
+inputs:
+  vcvars:
+    description: >-
+      Name of the environment script of the tools, for example vcvars64.bat (amd64 tools for amd64)
+      or vcvarsamd64_arm64.bat (amd64 tools for arm64)
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Find Visual Studio
+      shell: pwsh
+      env:
+        VCVARS_NAME: ${{ inputs.vcvars }}
+      run: |
+        $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+        if (-not (Test-Path $vswhere)) {
+          throw "vswhere is not found: $vswhere"
+        }
+        # Visual Studio 2026 (18.x) and Visual Studio 2022 (17.x) of any edition, the newest version is the first one
+        $installations = @(& $vswhere -products * -version '[17.0,19.0)' -sort -property installationPath)
+        Write-Output 'Visual Studio installations:'
+        $installations | ForEach-Object { Write-Output "  $_" }
+        # the first installation that has the requested tools is used
+        $vcvars = $null
+        foreach ($installation in $installations) {
+          $candidate = Join-Path $installation (Join-Path 'VC\Auxiliary\Build' $env:VCVARS_NAME)
+          if (Test-Path $candidate) {
+            $vcvars = $candidate
+            break
+          }
+        }
+        if (-not $vcvars) {
+          throw "Visual Studio 2026 or 2022 with $($env:VCVARS_NAME) is not found"
+        }
+        Write-Output "VCVARS_PATH=$vcvars"
+        "VCVARS_PATH=$vcvars" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
