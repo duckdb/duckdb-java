@@ -276,13 +276,23 @@ jobs:
           java-version: '25'
           distribution: 'graalvm-community'
 
-      - name: Native Image Hello World
+      - name: Native Image Hello World (FFM)
         if: ${{ inputs.skip_tests != 'true' }}
         run: |
           which java
           java -version
           java ${{ github.workspace }}/src/test/external/RunGraalNativeImage.java \
             ${{ github.workspace }}/src/test/external/graal
+
+      - name: Native Image Hello World (JNI)
+        if: ${{ inputs.skip_tests != 'true' }}
+        run: |
+          which java
+          java -version
+          # the FFM classes of the multi-release jar are not used by the image builder
+          java ${{ github.workspace }}/src/test/external/RunGraalNativeImage.java \
+            ${{ github.workspace }}/src/test/external/graal \
+            -J-Djdk.util.jar.enableMultiRelease=false
 
   java-linux-amd64-spark:
     name: Linux Spark (amd64)
@@ -459,13 +469,8 @@ jobs:
           path: ${{ github.workspace }}/ccache
           key: ${{ steps.cache_key.outputs.value }}
 
-      - name: Setup JDK 8 (JNI)
-        uses: ./.github/composite-actions/setup-jdk-corretto
-        with:
-          version: '8'
-          env_name: JAVA_JNI_HOME
-          arch: x64-linux
-
+      # The JDK that is installed on the runner compiles the driver and runs the tests (JAVA_JNI_HOME is not set),
+      # the build needs JDK 25 for the FFM bindings in addition to it
       - name: Setup JDK 25 (FFM)
         uses: ./.github/composite-actions/setup-jdk-corretto
         with:
@@ -491,10 +496,11 @@ jobs:
         env:
           LD_PRELOAD: "/usr/lib/x86_64-linux-gnu/libasan.so.8 /usr/lib/x86_64-linux-gnu/libstdc++.so.6"
         run: |
-          export PATH="${JAVA_JNI_HOME}/bin:${PATH}"
           which java
           LD_PRELOAD= java -version
+          # the JNI bindings are tested: the FFM classes of the multi-release jar are not used
           java \
+            -Djdk.util.jar.enableMultiRelease=false \
             -cp ./build/sanitized/duckdb_jdbc_nolib.jar:./build/sanitized/duckdb_jdbc_tests.jar \
             org.duckdb.TestDuckDBJDBC \
             quick \
@@ -517,10 +523,11 @@ jobs:
         env:
           LD_PRELOAD: "/usr/lib/x86_64-linux-gnu/libasan.so.8 /usr/lib/x86_64-linux-gnu/libstdc++.so.6"
         run: |
-          export PATH="${JAVA_JNI_HOME}/bin:${PATH}"
           which java
           LD_PRELOAD= java -version
+          # the JNI bindings are tested: the FFM classes of the multi-release jar are not used
           java \
+            -Djdk.util.jar.enableMultiRelease=false \
             -cp ./build/sanitized/duckdb_jdbc_nolib.jar:./build/sanitized/duckdb_jdbc_tests.jar \
             org.duckdb.TestDuckDBJDBC \
             quick \

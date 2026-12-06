@@ -1,19 +1,26 @@
 #!/usr/bin/env python3
-"""Generates src/main/java22/org/duckdb/Capi.java: the downcall handles of the C API v2 functions that are used by the
-FFM implementation of the bindings (java.lang.foreign, JDK 22+).
+"""Generates the files of the FFM implementation of the bindings (java.lang.foreign, JDK 22+) that depend on the
+functions that it calls:
 
-A function is generated if it is called as `Capi.<name>(` or is referenced as `Capi::<name>` in the Java sources of
-src/main/java22.
+- src/main/java22/org/duckdb/Capi.java: the downcall handles of the C API v2 functions. A function is generated if it
+  is called as `Capi.<name>(` or is referenced as `Capi::<name>` in the Java sources of src/main/java22.
+- the registrations of the foreign calls in the GraalVM Native Image metadata of the driver
+  (META-INF/native-image/org.duckdb/duckdb_jdbc/reachability-metadata.json): the downcalls (the functions of Capi.java
+  and the calls of the function pointers), the upcalls (the callbacks that are passed to the native library) and the
+  reflective access to the methods of the callbacks. The registrations of the JNI bindings in that file are not
+  changed.
 
 Usage: python3 scripts/gen_ffm_native.py
 """
 import glob
+import json
 import re
 import sys
 
 HEADER = 'src/duckdb/src/include/duckdb_v2.h'
 JAVA_FFM_DIR = 'src/main/java22/org/duckdb'
 OUT = JAVA_FFM_DIR + '/Capi.java'
+METADATA = 'META-INF/native-image/org.duckdb/duckdb_jdbc/reachability-metadata.json'
 
 header = open(HEADER).read()
 
@@ -139,3 +146,87 @@ print('generated', len(used) - len(skipped), 'functions')
 for n, r, p in skipped:
     print('SKIPPED (unsupported type):', n, r, p)
     sys.exit(1)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# GraalVM Native Image metadata: the foreign calls must be registered when the image is built
+# ---------------------------------------------------------------------------------------------------------------------
+
+# the names of the memory layouts in the metadata and the Java types of the callback parameters
+GRAAL_TYPES = {
+    'ADDRESS': ('void*', 'java.lang.foreign.MemorySegment'),
+    'JAVA_BOOLEAN': ('jboolean', 'boolean'),
+    'JAVA_BYTE': ('jbyte', 'byte'),
+    'JAVA_SHORT': ('jshort', 'short'),
+    'JAVA_INT': ('jint', 'int'),
+    'JAVA_LONG': ('jlong', 'long'),
+    'JAVA_FLOAT': ('jfloat', 'float'),
+    'JAVA_DOUBLE': ('jdouble', 'double'),
+}
+
+
+def descriptor(kind, layouts):
+    """The layouts of FunctionDescriptor.of(...) or FunctionDescriptor.ofVoid(...): (return layout, parameters)."""
+    names = [l.strip() for l in layouts.split(',') if l.strip()]
+    unknown = [l for l in names if l not in GRAAL_TYPES]
+    if unknown:
+        print('Unknown layouts:', unknown)
+        sys.exit(1)
+    if kind == 'ofVoid':
+        return None, names
+    return names[0], names[1:]
+
+
+def graal_call(ret, params):
+    return {'returnType': GRAAL_TYPES[ret][0] if ret else 'void', 'parameterTypes': [GRAAL_TYPES[p][0] for p in params]}
+
+
+FD = r'FunctionDescriptor\.(of|ofVoid)\(([^()]*)\)'
+downcalls = set()
+upcalls = []
+for name in sorted(used):
+    ret, plist = functions[name]
+    rj, rl = java_type(ret)
+    jtypes = [java_type(t) for t, _ in plist]
+    if rj is None or any(j is None for j, _ in jtypes):
+        continue
+    downcalls.add((rl, tuple(l for _, l in jtypes)))
+for f in sorted(glob.glob(JAVA_FFM_DIR + '/*.java')):
+    if f == OUT:
+        continue
+    text = open(f).read()
+    cls = re.search(r'^(?:final |public )*class (\w+)', text, re.M).group(1)
+    # the calls of the function pointers
+    for m in re.finditer(r'downcallHandle\(\s*' + FD + r'\)', text):
+        ret, params = descriptor(m.group(1), m.group(2))
+        downcalls.add((ret, tuple(params)))
+    # the callbacks: the stubs that are created with the helper of the class, and the ones that are created in place
+    found = []
+    for m in re.finditer(r'\bstub\(\s*"(\w+)",\s*' + FD, text):
+        found.append((m.group(1),) + descriptor(m.group(2), m.group(3)))
+    in_place = list(re.finditer(r'findStatic\(\s*\w+\.class,\s*"(\w+)",.*?upcallStub\(\s*target,\s*' + FD, text, re.S))
+    for m in in_place:
+        found.append((m.group(1),) + descriptor(m.group(2), m.group(3)))
+    # every upcall stub of the class must be found: the helper has one upcallStub call, the other ones are in place
+    helper = 1 if re.search(r'\bMemorySegment stub\(String name', text) else 0
+    if len(re.findall(r'upcallStub\(', text)) != helper + len(in_place):
+        print('Not all the upcall stubs are found in', f)
+        sys.exit(1)
+    for method, ret, params in found:
+        upcalls.append(('org.duckdb.' + cls, method, ret, params))
+
+metadata = json.loads(open(METADATA).read())
+# the reflective access to the callbacks, they are looked up with MethodHandles.Lookup#findStatic
+reflection = [e for e in metadata['reflection'] if not e['type'].startswith('org.duckdb.Ffm')]
+for cls in sorted(set(u[0] for u in upcalls)):
+    methods = [{'name': method, 'parameterTypes': [GRAAL_TYPES[p][1] for p in params]}
+               for c, method, ret, params in sorted(upcalls) if c == cls]
+    reflection.append({'type': cls, 'methods': methods})
+metadata['reflection'] = reflection
+metadata['foreign'] = {
+    'downcalls': [graal_call(ret, params) for ret, params in sorted(downcalls, key=lambda d: (len(d[1]), str(d)))],
+    'directUpcalls': [dict({'class': cls, 'method': method}, **graal_call(ret, params))
+                      for cls, method, ret, params in sorted(upcalls)],
+}
+open(METADATA, 'w').write(json.dumps(metadata, indent=2))
+print('registered', len(downcalls), 'downcall descriptors and', len(upcalls), 'upcalls in the native image metadata')

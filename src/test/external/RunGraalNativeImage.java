@@ -6,14 +6,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 public class RunGraalNativeImage {
 
     static final String DUCKDB_JDBC_JAR = fromEnv("DUCKDB_JDBC_JAR", "./build/release/duckdb_jdbc.jar");
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 1) {
-            throw new RuntimeException("Path to the Graal sample directory must be specified as the only argument");
+        if (args.length < 1) {
+            throw new RuntimeException("Path to the Graal sample directory must be specified as the first argument,"
+                                       + " it can be followed by additional options of native-image");
         }
         Path srcDir = Paths.get(args[0]);
         Path jar = Paths.get(DUCKDB_JDBC_JAR).toAbsolutePath();
@@ -26,8 +30,13 @@ public class RunGraalNativeImage {
                    StandardCopyOption.REPLACE_EXISTING);
 
         run(workDir, "javac", "-cp", jar.toString(), "Hello.java");
-        run(workDir, "native-image", "--no-fallback", "--enable-native-access=ALL-UNNAMED", "-cp",
-            jar + File.pathSeparator + ".", "-H:ConfigurationFileDirectories=config", "-o", "hello", "Hello");
+        List<String> nativeImage = new ArrayList<>(
+            Arrays.asList("native-image", "--no-fallback", "--enable-native-access=ALL-UNNAMED", "-cp",
+                          jar + File.pathSeparator + ".", "-H:ConfigurationFileDirectories=config", "-o", "hello"));
+        // additional options, e.g. -J-Djdk.util.jar.enableMultiRelease=false to build the image with the JNI bindings
+        nativeImage.addAll(Arrays.asList(args).subList(1, args.length));
+        nativeImage.add("Hello");
+        run(workDir, nativeImage.toArray(new String[0]));
 
         Process ps = new ProcessBuilder(workDir.resolve("hello").toString())
                          .directory(workDir.toFile())

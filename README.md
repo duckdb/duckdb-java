@@ -57,3 +57,9 @@ To avoid the warning of the JDK about native access, run with `--enable-native-a
 The symbols that the FFM bindings call are exported from the native library, `scripts/update_exports.py` updates the
 symbol lists after the C API changes, `scripts/gen_ffm_native.py` and `scripts/gen_ffm_bindings.py` generate
 `Capi.java` and `DuckDBBindings.java` of `src/main/java22`.
+
+GraalVM Native Image: an image that is built with GraalVM for JDK 25 or later uses the FFM bindings. Their foreign
+calls are registered in the Native Image metadata of the driver
+(`META-INF/native-image/org.duckdb/duckdb_jdbc/reachability-metadata.json`), `scripts/gen_ffm_native.py` generates
+these registrations too. To build an image with the JNI bindings pass `-J-Djdk.util.jar.enableMultiRelease=false` to
+`native-image`.
