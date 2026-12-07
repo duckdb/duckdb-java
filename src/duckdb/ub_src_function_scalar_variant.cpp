@@ -18,6 +18,8 @@
 
 #include "src/function/scalar/variant/variant_path_function.cpp"
 
+#include "src/function/scalar/variant/variant_structure.cpp"
+
 #include "src/function/scalar/variant/variant_type.cpp"
 
 #include "src/function/scalar/variant/variant_typeof.cpp"

@@ -139,7 +139,6 @@ set(DUCKDB_INCLUDE_DIRS
   src/duckdb/third_party/mbedtls/include
   src/duckdb/third_party/mbedtls/include
   src/duckdb/third_party/mbedtls/library
-  src/duckdb/third_party/miniz
   src/duckdb/third_party/parquet
   src/duckdb/third_party/pcg
   src/duckdb/third_party/pdqsort
@@ -368,7 +367,6 @@ set(DUCKDB_SRC_FILES
   src/duckdb/third_party/mbedtls/library/sha1.cpp
   src/duckdb/third_party/mbedtls/library/sha256.cpp
   src/duckdb/third_party/mbedtls/mbedtls_wrapper.cpp
-  src/duckdb/third_party/miniz/miniz.cpp
   src/duckdb/third_party/parquet/parquet_types.cpp
   src/duckdb/third_party/re2/re2/bitmap256.cc
   src/duckdb/third_party/re2/re2/bitstate.cc
@@ -466,6 +464,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/ub_src_common_arrow_appender.cpp
   src/duckdb/ub_src_common_enums.cpp
   src/duckdb/ub_src_common_exception.cpp
+  src/duckdb/ub_src_common_gzip.cpp
   src/duckdb/ub_src_common_multi_file.cpp
   src/duckdb/ub_src_common_operator.cpp
   src/duckdb/ub_src_common_progress_bar.cpp

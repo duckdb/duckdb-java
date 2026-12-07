@@ -94,6 +94,8 @@
 
 #include "src/optimizer/partial_aggregate_pushdown.cpp"
 
+#include "src/optimizer/partition_filter_statistics.cpp"
+
 #include "src/optimizer/partitioned_execution.cpp"
 
 #include "src/optimizer/projection_placement.cpp"

@@ -1,3 +1,5 @@
+#include "src/optimizer/join_order/cardinality_estimation.cpp"
+
 #include "src/optimizer/join_order/cardinality_estimator.cpp"
 
 #include "src/optimizer/join_order/cost_model.cpp"
@@ -23,6 +25,8 @@
 #include "src/optimizer/join_order/join_order_precedence.cpp"
 
 #include "src/optimizer/join_order/join_order_rank.cpp"
+
+#include "src/optimizer/join_order/join_order_reconstruction.cpp"
 
 #include "src/optimizer/join_order/join_order_source_stats.cpp"
 
