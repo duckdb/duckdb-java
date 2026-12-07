@@ -16,5 +16,7 @@
 
 #include "src/optimizer/duplicate_eliminated_domain/domain_scan_source.cpp"
 
+#include "src/optimizer/duplicate_eliminated_domain/domain_statistics.cpp"
+
 #include "src/optimizer/duplicate_eliminated_domain/existence_domain.cpp"
 
