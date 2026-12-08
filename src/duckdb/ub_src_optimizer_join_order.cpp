@@ -6,6 +6,8 @@
 
 #include "src/optimizer/join_order/dphyp_enumerator.cpp"
 
+#include "src/optimizer/join_order/equality_selectivity.cpp"
+
 #include "src/optimizer/join_order/filter_info.cpp"
 
 #include "src/optimizer/join_order/greedy_join_enumerator.cpp"

@@ -132,6 +132,7 @@ set(DUCKDB_INCLUDE_DIRS
   src/duckdb/third_party/httplib
   src/duckdb/third_party/hyperloglog
   src/duckdb/third_party/jaro_winkler
+  src/duckdb/third_party/jaro_winkler
   src/duckdb/third_party/jaro_winkler/details
   src/duckdb/third_party/lz4
   src/duckdb/third_party/lz4
@@ -153,7 +154,8 @@ set(DUCKDB_INCLUDE_DIRS
   src/duckdb/third_party/vergesort
   src/duckdb/third_party/yyjson/include
   src/duckdb/third_party/zstd/include
-  src/duckdb/third_party/zstd/include)
+  src/duckdb/third_party/zstd/include
+  src/duckdb/tools/cpp)
 
 set(JEMALLOC_INCLUDE_DIRS
   src/duckdb/third_party/jemalloc/include)
@@ -190,18 +192,20 @@ set(DUCKDB_SRC_FILES
   src/duckdb/extension/icu/datetime/persian.cpp
   src/duckdb/extension/icu/datetime/timezone.cpp
   src/duckdb/extension/icu/datetime/tz_loader.cpp
-  src/duckdb/extension/icu/icu-current.cpp
   src/duckdb/extension/icu/icu-dateadd.cpp
   src/duckdb/extension/icu/icu-datefunc.cpp
   src/duckdb/extension/icu/icu-datepart.cpp
   src/duckdb/extension/icu/icu-datesub.cpp
+  src/duckdb/extension/icu/icu-datetime.cpp
   src/duckdb/extension/icu/icu-datetrunc.cpp
   src/duckdb/extension/icu/icu-list-range.cpp
   src/duckdb/extension/icu/icu-makedate.cpp
   src/duckdb/extension/icu/icu-strptime.cpp
+  src/duckdb/extension/icu/icu-strtime.cpp
   src/duckdb/extension/icu/icu-table-range.cpp
   src/duckdb/extension/icu/icu-timebucket.cpp
   src/duckdb/extension/icu/icu-timezone.cpp
+  src/duckdb/extension/icu/icu_common.cpp
   src/duckdb/extension/icu/icu_extension.cpp
   src/duckdb/extension/json/json_common.cpp
   src/duckdb/extension/json/json_deserializer.cpp
@@ -432,6 +436,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/third_party/zstd/dict/divsufsort.cpp
   src/duckdb/third_party/zstd/dict/fastcover.cpp
   src/duckdb/third_party/zstd/dict/zdict.cpp
+  src/duckdb/tools/cpp/duckdb_cpp.cpp
   src/duckdb/ub_extension_core_functions_aggregate_algebraic.cpp
   src/duckdb/ub_extension_core_functions_aggregate_distributive.cpp
   src/duckdb/ub_extension_core_functions_aggregate_holistic.cpp

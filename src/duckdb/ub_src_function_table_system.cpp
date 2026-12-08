@@ -24,6 +24,8 @@
 
 #include "src/function/table/system/duckdb_external_file_cache.cpp"
 
+#include "src/function/table/system/duckdb_file_systems.cpp"
+
 #include "src/function/table/system/duckdb_functions.cpp"
 
 #include "src/function/table/system/duckdb_grammar_extensions.cpp"
