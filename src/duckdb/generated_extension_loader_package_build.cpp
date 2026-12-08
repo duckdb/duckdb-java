@@ -45,7 +45,7 @@ int32_t duckdb_extension_core_functions_describe(duckdb_extension_descriptor *de
 	descriptor->version = 1;
 	descriptor->name = "core_functions";
 	descriptor->extension_version = EXT_VERSION_CORE_FUNCTIONS;
-	descriptor->api_version = "v2.1.0-alpha59570";
+	descriptor->api_version = "v2.1.0-alpha59719";
 	descriptor->entry_cpp = (void (*)(void))core_functions_duckdb_cpp_init;
 	return 0;
 }
@@ -78,7 +78,7 @@ int32_t duckdb_extension_parquet_describe(duckdb_extension_descriptor *descripto
 	descriptor->version = 1;
 	descriptor->name = "parquet";
 	descriptor->extension_version = EXT_VERSION_PARQUET;
-	descriptor->api_version = "v2.1.0-alpha59570";
+	descriptor->api_version = "v2.1.0-alpha59719";
 	descriptor->entry_cpp = (void (*)(void))parquet_duckdb_cpp_init;
 	return 0;
 }
@@ -97,7 +97,7 @@ int32_t duckdb_extension_parquet_describe(duckdb_extension_descriptor *descripto
 
 #include "duckdb_static_extension.h"
 
-extern "C" void icu_duckdb_cpp_init(duckdb::ExtensionLoader &loader);
+extern "C" void icu_init_c_api_v2(void *input);
 
 #ifdef __cplusplus
 extern "C" {
@@ -111,8 +111,8 @@ int32_t duckdb_extension_icu_describe(duckdb_extension_descriptor *descriptor) {
 	descriptor->version = 1;
 	descriptor->name = "icu";
 	descriptor->extension_version = EXT_VERSION_ICU;
-	descriptor->api_version = "v2.1.0-alpha59570";
-	descriptor->entry_cpp = (void (*)(void))icu_duckdb_cpp_init;
+	descriptor->api_version = "v1.5.6";
+	descriptor->entry_capi_v2 = (void (*)(void))icu_init_c_api_v2;
 	return 0;
 }
 
@@ -144,7 +144,7 @@ int32_t duckdb_extension_json_describe(duckdb_extension_descriptor *descriptor) 
 	descriptor->version = 1;
 	descriptor->name = "json";
 	descriptor->extension_version = EXT_VERSION_JSON;
-	descriptor->api_version = "v2.1.0-alpha59570";
+	descriptor->api_version = "v2.1.0-alpha59719";
 	descriptor->entry_cpp = (void (*)(void))json_duckdb_cpp_init;
 	return 0;
 }
