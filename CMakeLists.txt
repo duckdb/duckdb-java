@@ -243,6 +243,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/extension/parquet/zstd_file_system.cpp
   src/duckdb/generated_extension_loader_package_build.cpp
   src/duckdb/src/common/adbc/adbc.cpp
+  src/duckdb/src/common/compression/compressed_file_reader.cpp
   src/duckdb/src/common/crypto/md5.cpp
   src/duckdb/src/common/util/util_parsed_expression.cpp
   src/duckdb/src/common/value_operations/comparison_operations.cpp
