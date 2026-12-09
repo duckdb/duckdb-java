@@ -483,6 +483,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/ub_src_common_types_variant.cpp
   src/duckdb/ub_src_common_vector.cpp
   src/duckdb/ub_src_execution.cpp
+  src/duckdb/ub_src_execution_aggregate.cpp
   src/duckdb/ub_src_execution_expression_executor.cpp
   src/duckdb/ub_src_execution_index.cpp
   src/duckdb/ub_src_execution_index_art.cpp
