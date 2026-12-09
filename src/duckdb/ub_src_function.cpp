@@ -6,6 +6,8 @@
 
 #include "src/function/builtin_encodings.cpp"
 
+#include "src/function/builtin_file_compression.cpp"
+
 #include "src/function/builtin_function_lookup.cpp"
 
 #include "src/function/cast_rules.cpp"
@@ -19,6 +21,8 @@
 #include "src/function/copy_function.cpp"
 
 #include "src/function/encoding_function.cpp"
+
+#include "src/function/file_compression_function.cpp"
 
 #include "src/function/function.cpp"
 
