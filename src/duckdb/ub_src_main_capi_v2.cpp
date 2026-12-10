@@ -104,3 +104,5 @@
 
 #include "src/main/capi/v2/capi_v2_vector.cpp"
 
+#include "src/main/capi/v2/capi_v2_virtual_file_system.cpp"
+
