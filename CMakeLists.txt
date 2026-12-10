@@ -221,6 +221,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/extension/parquet/column_reader.cpp
   src/duckdb/extension/parquet/column_writer.cpp
   src/duckdb/extension/parquet/parquet_column_schema.cpp
+  src/duckdb/extension/parquet/parquet_compression.cpp
   src/duckdb/extension/parquet/parquet_crypto.cpp
   src/duckdb/extension/parquet/parquet_extension.cpp
   src/duckdb/extension/parquet/parquet_field_id.cpp
