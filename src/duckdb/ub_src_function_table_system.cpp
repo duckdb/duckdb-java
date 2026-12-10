@@ -54,6 +54,8 @@
 
 #include "src/function/table/system/duckdb_prepared_statements.cpp"
 
+#include "src/function/table/system/duckdb_replacement_scans.cpp"
+
 #include "src/function/table/system/duckdb_schemas.cpp"
 
 #include "src/function/table/system/duckdb_secret_type_parameters.cpp"
