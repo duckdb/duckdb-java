@@ -26,6 +26,8 @@
 
 #include "src/common/constants.cpp"
 
+#include "src/common/crc.cpp"
+
 #include "src/common/csv_writer.cpp"
 
 #include "src/common/encryption_functions.cpp"
