@@ -110,8 +110,6 @@
 
 #include "src/optimizer/relation_properties_aliases.cpp"
 
-#include "src/optimizer/remote_pushdown_optimizer.cpp"
-
 #include "src/optimizer/remove_duplicate_groups.cpp"
 
 #include "src/optimizer/remove_redundant_distinct.cpp"
