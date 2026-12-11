@@ -14,3 +14,5 @@
 
 #include "src/execution/operator/set/physical_union.cpp"
 
+#include "src/execution/operator/set/recursive_cte_scheduling.cpp"
+

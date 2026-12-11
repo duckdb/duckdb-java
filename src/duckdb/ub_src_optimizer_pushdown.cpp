@@ -22,6 +22,8 @@
 
 #include "src/optimizer/pushdown/pushdown_projection.cpp"
 
+#include "src/optimizer/pushdown/pushdown_recursive_cte.cpp"
+
 #include "src/optimizer/pushdown/pushdown_secure_view.cpp"
 
 #include "src/optimizer/pushdown/pushdown_set_operation.cpp"

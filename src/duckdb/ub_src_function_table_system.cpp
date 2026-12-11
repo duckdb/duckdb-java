@@ -42,6 +42,8 @@
 
 #include "src/function/table/system/duckdb_log_contexts.cpp"
 
+#include "src/function/table/system/duckdb_log_sink_types.cpp"
+
 #include "src/function/table/system/duckdb_log_types.cpp"
 
 #include "src/function/table/system/duckdb_memory.cpp"
@@ -51,6 +53,8 @@
 #include "src/function/table/system/duckdb_optimizers.cpp"
 
 #include "src/function/table/system/duckdb_prepared_statements.cpp"
+
+#include "src/function/table/system/duckdb_replacement_scans.cpp"
 
 #include "src/function/table/system/duckdb_schemas.cpp"
 
@@ -63,6 +67,8 @@
 #include "src/function/table/system/duckdb_sequences.cpp"
 
 #include "src/function/table/system/duckdb_settings.cpp"
+
+#include "src/function/table/system/duckdb_storage_extensions.cpp"
 
 #include "src/function/table/system/duckdb_tables.cpp"
 

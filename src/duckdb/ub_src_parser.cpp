@@ -1,5 +1,7 @@
 #include "src/parser/base_expression.cpp"
 
+#include "src/parser/catalog_name_stripper.cpp"
+
 #include "src/parser/column_definition.cpp"
 
 #include "src/parser/column_list.cpp"

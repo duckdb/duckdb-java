@@ -221,6 +221,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/extension/parquet/column_reader.cpp
   src/duckdb/extension/parquet/column_writer.cpp
   src/duckdb/extension/parquet/parquet_column_schema.cpp
+  src/duckdb/extension/parquet/parquet_compression.cpp
   src/duckdb/extension/parquet/parquet_crypto.cpp
   src/duckdb/extension/parquet/parquet_extension.cpp
   src/duckdb/extension/parquet/parquet_field_id.cpp
@@ -243,6 +244,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/extension/parquet/zstd_file_system.cpp
   src/duckdb/generated_extension_loader_package_build.cpp
   src/duckdb/src/common/adbc/adbc.cpp
+  src/duckdb/src/common/compression/compressed_file_reader.cpp
   src/duckdb/src/common/crypto/md5.cpp
   src/duckdb/src/common/util/util_parsed_expression.cpp
   src/duckdb/src/common/value_operations/comparison_operations.cpp
@@ -483,6 +485,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/ub_src_common_types_variant.cpp
   src/duckdb/ub_src_common_vector.cpp
   src/duckdb/ub_src_execution.cpp
+  src/duckdb/ub_src_execution_aggregate.cpp
   src/duckdb/ub_src_execution_expression_executor.cpp
   src/duckdb/ub_src_execution_index.cpp
   src/duckdb/ub_src_execution_index_art.cpp
