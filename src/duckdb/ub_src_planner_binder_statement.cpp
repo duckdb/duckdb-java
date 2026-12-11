@@ -42,6 +42,8 @@
 
 #include "src/planner/binder/statement/bind_prepare.cpp"
 
+#include "src/planner/binder/statement/bind_remote.cpp"
+
 #include "src/planner/binder/statement/bind_select.cpp"
 
 #include "src/planner/binder/statement/bind_set.cpp"
@@ -57,4 +59,6 @@
 #include "src/planner/binder/statement/bind_vacuum.cpp"
 
 #include "src/planner/binder/statement/legacy_case.cpp"
+
+#include "src/planner/binder/statement/remote_bind_analyzer.cpp"
 
