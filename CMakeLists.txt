@@ -126,7 +126,6 @@ set(DUCKDB_INCLUDE_DIRS
   src/duckdb/third_party/brotli/include
   src/duckdb/third_party/concurrentqueue
   src/duckdb/third_party/fast_float
-  src/duckdb/third_party/fastpforlib
   src/duckdb/third_party/fmt/include
   src/duckdb/third_party/fsst
   src/duckdb/third_party/httplib
@@ -241,10 +240,8 @@ set(DUCKDB_SRC_FILES
   src/duckdb/extension/parquet/read_single_parquet_file.cpp
   src/duckdb/extension/parquet/reader/variant/parquet_variant_shredding.cpp
   src/duckdb/extension/parquet/serialize_parquet.cpp
-  src/duckdb/extension/parquet/zstd_file_system.cpp
   src/duckdb/generated_extension_loader_package_build.cpp
   src/duckdb/src/common/adbc/adbc.cpp
-  src/duckdb/src/common/compression/compressed_file_reader.cpp
   src/duckdb/src/common/crypto/md5.cpp
   src/duckdb/src/common/util/util_parsed_expression.cpp
   src/duckdb/src/common/value_operations/comparison_operations.cpp
@@ -344,7 +341,6 @@ set(DUCKDB_SRC_FILES
   src/duckdb/third_party/brotli/enc/metablock.cpp
   src/duckdb/third_party/brotli/enc/static_dict.cpp
   src/duckdb/third_party/brotli/enc/utf8_util.cpp
-  src/duckdb/third_party/fastpforlib/bitpacking.cpp
   src/duckdb/third_party/fmt/format.cc
   src/duckdb/third_party/fsst/libfsst.cpp
   src/duckdb/third_party/hyperloglog/hyperloglog.cpp
@@ -469,6 +465,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/ub_src_common_allocator.cpp
   src/duckdb/ub_src_common_arrow.cpp
   src/duckdb/ub_src_common_arrow_appender.cpp
+  src/duckdb/ub_src_common_compression.cpp
   src/duckdb/ub_src_common_enums.cpp
   src/duckdb/ub_src_common_exception.cpp
   src/duckdb/ub_src_common_gzip.cpp
