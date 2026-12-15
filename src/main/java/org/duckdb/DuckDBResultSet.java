@@ -1425,11 +1425,7 @@ public class DuckDBResultSet implements ResultSet {
             }
         } else if (type == LocalDate.class) {
             if (sqlType == DuckDBColumnType.DATE) {
-                final Date date = getDate(columnIndex);
-                if (date == null) {
-                    return null;
-                }
-                return type.cast(date.toLocalDate());
+                return type.cast(currentChunk[columnIndex - 1].getLocalDate(chunkIdx - 1));
             } else {
                 throw createSQLException("Can't convert value to LocalDate, Java type: " + type +
                                              ", SQL type: " + sqlType,
