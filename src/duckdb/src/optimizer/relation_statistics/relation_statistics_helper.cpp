@@ -200,8 +200,9 @@ optional<RelationStats> RelationStatisticsHelper::ExtractProjectionStats(Logical
 				semi_anti_join_domain_evidence = child_column->semi_anti_join_domain_evidence;
 			}
 		}
-		result.columns.emplace_back(bindings[expression_idx], distinct_count, current_domain,
-		                            Identifier(expression.GetName()), semi_anti_join_domain_evidence);
+		// a name would render the expression as SQL, which can cost more than running the query
+		result.columns.emplace_back(bindings[expression_idx], distinct_count, current_domain, Identifier(),
+		                            semi_anti_join_domain_evidence);
 	}
 	result.Verify(bindings);
 	return result;
@@ -320,8 +321,7 @@ SemiAntiJoinCardinalityEstimate RelationStatisticsHelper::EstimateSemiAntiJoinCa
 }
 
 static optional_idx EstimateUnionGroups(LogicalOperator &input, vector<idx_t> groups, idx_t maximum,
-                                        ClientContext &context) {
-	RelationStatsExtractor extractor(context);
+                                        RelationStatsExtractor &extractor) {
 	vector<pair<reference<LogicalOperator>, vector<idx_t>>> pending;
 	pending.emplace_back(input, std::move(groups));
 	idx_t result = 0;
@@ -384,22 +384,46 @@ static optional_idx EstimateUnionGroups(LogicalOperator &input, vector<idx_t> gr
 optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(LogicalAggregate &aggregate,
                                                                           const RelationStats &child_stats,
                                                                           ClientContext &context) {
+	RelationStatsExtractor extractor(context);
+	return ExtractAggregationStats(aggregate, child_stats, extractor);
+}
+
+optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(LogicalAggregate &aggregate,
+                                                                          const RelationStats &child_stats,
+                                                                          RelationStatsExtractor &extractor) {
 	RelationColumnStatsLookup child_columns(child_stats);
 	vector<DistinctCount> cardinality_counts;
+	auto add_group = [&](const Expression &group, vector<DistinctCount> &counts) {
+		if (group.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+			return true;
+		}
+		auto column = child_columns.Find(group.Cast<BoundColumnRefExpression>().Binding());
+		if (!column) {
+			return false;
+		}
+		auto count = column->current_domain;
+		count.distinct_count = MaxValue<idx_t>(count.distinct_count, 1);
+		counts.push_back(count);
+		return true;
+	};
+	// An absent grouping-set list denotes the single set containing all groups.
+	if (aggregate.grouping_sets.empty()) {
+		for (auto &group : aggregate.groups) {
+			if (!add_group(*group, cardinality_counts)) {
+				return {};
+			}
+		}
+		// A group expression has no known domain, so the column groups alone would underestimate.
+		if (cardinality_counts.size() < aggregate.groups.size()) {
+			cardinality_counts.clear();
+		}
+	}
 	for (auto &grouping_set : aggregate.grouping_sets) {
 		vector<DistinctCount> set_counts;
 		for (auto group_idx : grouping_set) {
-			auto &group = aggregate.GetGroupExpression(group_idx);
-			if (group.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-				continue;
-			}
-			auto column = child_columns.Find(group.Cast<BoundColumnRefExpression>().Binding());
-			if (!column) {
+			if (!add_group(aggregate.GetGroupExpression(group_idx), set_counts)) {
 				return {};
 			}
-			auto count = column->current_domain;
-			count.distinct_count = MaxValue<idx_t>(count.distinct_count, 1);
-			set_counts.push_back(count);
 		}
 		if (set_counts.size() > cardinality_counts.size()) {
 			cardinality_counts = std::move(set_counts);
@@ -413,7 +437,8 @@ optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(Logica
 	result.stats_initialized = true;
 	auto bindings = aggregate.GetColumnBindings();
 	auto preserves_group_evidence =
-	    aggregate.grouping_sets.size() == 1 && aggregate.grouping_sets[0].size() == aggregate.groups.size();
+	    aggregate.grouping_sets.empty() ||
+	    (aggregate.grouping_sets.size() == 1 && aggregate.grouping_sets[0].size() == aggregate.groups.size());
 	if (preserves_group_evidence && !aggregate.groups.empty() && aggregate.children.size() == 1 &&
 	    cardinality_counts.size() == aggregate.groups.size()) {
 		vector<idx_t> groups;
@@ -421,7 +446,7 @@ optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(Logica
 			groups.push_back(child_stats.FindColumn(group->Cast<BoundColumnRefExpression>().Binding()).GetIndex());
 		}
 		auto union_groups =
-		    EstimateUnionGroups(*aggregate.children[0], std::move(groups), child_stats.cardinality, context);
+		    EstimateUnionGroups(*aggregate.children[0], std::move(groups), child_stats.cardinality, extractor);
 		if (union_groups.IsValid()) {
 			// Per-arm domain products avoid inventing cross-arm combinations of grouping keys.
 			result.cardinality = MinValue(result.cardinality, union_groups.GetIndex());
@@ -446,17 +471,16 @@ optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(Logica
 			current_domain =
 			    child_stats.GetColumnStats(group.Cast<BoundColumnRefExpression>().Binding())->current_domain;
 		}
-		if (aggregate.groups.size() == 1 && aggregate.grouping_sets.size() == 1 &&
-		    aggregate.grouping_sets[0].size() == 1 && aggregate.grouping_sets[0].count(ProjectionIndex(0)) > 0) {
+		if (aggregate.groups.size() == 1 && preserves_group_evidence) {
 			semi_anti_join_domain_evidence.MarkUnique();
 		}
-		result.columns.emplace_back(bindings[result.columns.size()], distinct_count, current_domain,
-		                            Identifier(group.GetName()), semi_anti_join_domain_evidence);
+		// a name would render the group as SQL, which can cost more than running the query
+		result.columns.emplace_back(bindings[result.columns.size()], distinct_count, current_domain, Identifier(),
+		                            semi_anti_join_domain_evidence);
 	}
-	for (auto &expression : aggregate.expressions) {
+	for (idx_t aggregate_idx = 0; aggregate_idx < aggregate.expressions.size(); aggregate_idx++) {
 		result.columns.emplace_back(bindings[result.columns.size()],
-		                            DistinctCount(result.cardinality, DistinctCountSource::CARDINALITY),
-		                            Identifier(expression->GetName()));
+		                            DistinctCount(result.cardinality, DistinctCountSource::CARDINALITY), Identifier());
 	}
 	for (idx_t grouping_idx = 0; grouping_idx < aggregate.grouping_functions.size(); grouping_idx++) {
 		auto grouping_count = MinValue<idx_t>(result.cardinality, MaxValue<idx_t>(aggregate.grouping_sets.size(), 1));
