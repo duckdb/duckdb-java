@@ -20,3 +20,5 @@
 
 #include "src/execution/row_id_deduplicator.cpp"
 
+#include "src/execution/scan_filter_executor.cpp"
+
