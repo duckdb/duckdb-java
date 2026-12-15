@@ -28,6 +28,8 @@
 
 #include "src/function/table/sniff_csv.cpp"
 
+#include "src/function/table/sql_autocomplete.cpp"
+
 #include "src/function/table/summary.cpp"
 
 #include "src/function/table/system_functions.cpp"

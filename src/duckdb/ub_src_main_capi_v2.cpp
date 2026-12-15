@@ -60,6 +60,8 @@
 
 #include "src/main/capi/v2/capi_v2_identifier.cpp"
 
+#include "src/main/capi/v2/capi_v2_index_type.cpp"
+
 #include "src/main/capi/v2/capi_v2_instance.cpp"
 
 #include "src/main/capi/v2/capi_v2_log_sink.cpp"
