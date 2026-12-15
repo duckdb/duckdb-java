@@ -213,6 +213,10 @@ public class DuckDBPreparedStatement implements PreparedStatement {
 
     @Override
     public boolean execute() throws SQLException {
+        return executeInternal(false);
+    }
+
+    private boolean executeInternal(boolean preparedBatch) throws SQLException {
         checkOpen();
         checkPrepared();
 
@@ -246,6 +250,18 @@ public class DuckDBPreparedStatement implements PreparedStatement {
             }
 
             cleanupCancelQueryTask();
+            if (preparedBatch && !closeOnCompletion && !returningGeneratedKeys && resultRef.hasChangedRowCount()) {
+                try {
+                    updateResult = resultRef.changedRowCount();
+                    returnsChangedRows = true;
+                    returnsResultSet = false;
+                    returnsNothing = false;
+                } finally {
+                    DuckDBNative.duckdb_jdbc_free_result(resultRef);
+                    resultRef = null;
+                }
+                return false;
+            }
             DuckDBResultSetMetaData resultMeta = DuckDBNative.duckdb_jdbc_query_result_meta(resultRef);
             selectResult = new DuckDBResultSet(conn, this, resultMeta, resultRef);
             selectResultReturned = false;
@@ -686,9 +702,8 @@ public class DuckDBPreparedStatement implements PreparedStatement {
             throw createSQLException("Statement was closed", ErrorCode.PREPARED_IS_CLOSED);
         }
         if (selectResult == null) {
-            // It is not required by JDBC spec to return anything in this case,
-            // but clients can call this method before preparing/executing the query
-            return -1;
+            // A prepared batch can report the count without constructing a result set.
+            return returnsChangedRows ? updateResult : -1;
         }
 
         if (returningGeneratedKeys && dmlReturningApplied && returnsResultSet) {
@@ -842,7 +857,7 @@ public class DuckDBPreparedStatement implements PreparedStatement {
             updateCounts = new long[this.batchedParams.size()];
             for (int i = 0; i < this.batchedParams.size(); i++) {
                 params = this.batchedParams.get(i);
-                execute();
+                executeInternal(true);
                 updateCounts[i] = getUpdateCountInternal();
                 executedCommands = i + 1;
             }
@@ -1563,6 +1578,7 @@ public class DuckDBPreparedStatement implements PreparedStatement {
     }
 
     private void clearResults() throws SQLException {
+        returnsChangedRows = false;
         if (selectResult != null) {
             selectResult.close();
             selectResult = null;

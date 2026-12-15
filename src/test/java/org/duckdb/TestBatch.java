@@ -50,6 +50,69 @@ public class TestBatch {
         }
     }
 
+    public static void test_prepared_batch_update_counts_and_reuse() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE t AS SELECT * FROM (VALUES (1), (2), (2), (3)) v(i)");
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM t WHERE i = ?")) {
+                for (int i = 0; i <= 2; i++) {
+                    ps.setInt(1, i);
+                    ps.addBatch();
+                }
+                long[] counts = ps.executeLargeBatch();
+                assertEquals(3, counts.length);
+                assertEquals(0L, counts[0]);
+                assertEquals(1L, counts[1]);
+                assertEquals(2L, counts[2]);
+                assertNull(ps.getResultSet());
+                assertEquals(2, ps.getUpdateCount());
+                assertEquals(-1, ps.getUpdateCount());
+
+                ps.setInt(1, 2);
+                ps.addBatch();
+                assertEquals(0, ps.executeBatch()[0]);
+                assertFalse(ps.getMoreResults());
+                assertEquals(-1, ps.getUpdateCount());
+
+                ps.setInt(1, 3);
+                assertEquals(1, ps.executeUpdate());
+            }
+        }
+    }
+
+    public static void test_prepared_batch_then_chunked_query() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE t (i INTEGER)");
+            try (DuckDBPreparedStatement ps = conn.prepare("INSERT INTO t VALUES (?)")) {
+                ps.setInt(1, 1);
+                ps.addBatch();
+                assertEquals(1, ps.executeBatch()[0]);
+
+                ps.setInt(1, 2);
+                try (DuckDBChunkedResult result = ps.query()) {
+                    assertTrue(result.nextChunk());
+                    assertEquals(-1, ps.getUpdateCount());
+                }
+            }
+        }
+    }
+
+    public static void test_prepared_batch_returning_count_column() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE t (i BIGINT)");
+            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?) RETURNING i AS Count")) {
+                ps.setLong(1, 42);
+                ps.addBatch();
+                assertEquals(-1, ps.executeBatch()[0]);
+                try (ResultSet rs = ps.getResultSet()) {
+                    assertTrue(rs.next());
+                    assertEquals(42L, rs.getLong(1));
+                    assertFalse(rs.next());
+                }
+            }
+        }
+    }
+
     public static void test_batch_statement() throws Exception {
         try (Connection conn = DriverManager.getConnection(JDBC_URL)) {
             try (Statement s = conn.createStatement()) {

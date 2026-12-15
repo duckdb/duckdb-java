@@ -153,6 +153,17 @@ final class DuckDBCore {
             this.resultType = resultType;
             this.names = names;
         }
+
+        // A CHANGED_ROWS result is a single buffered BIGINT count.
+        boolean hasChangedRowCount() throws SQLException {
+            return resultType == RESULT_TYPE_CHANGED_ROWS && typeIds.length == 1 && typeIds[0] == TYPE_BIGINT &&
+                chunks.size() == 1 && duckdb_data_chunk_get_size(chunks.peek()) == 1;
+        }
+
+        long changedRowCount() throws SQLException {
+            ByteBuffer vector = duckdb_data_chunk_get_vector(chunks.peek(), 0);
+            return duckdb_vector_get_data(vector, Long.BYTES).order(NATIVE_ORDER).getLong(0);
+        }
     }
 
     private static SQLException invalid(String message) {
