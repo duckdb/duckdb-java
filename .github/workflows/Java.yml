@@ -1114,6 +1114,8 @@ jobs:
       - name: Install Dependencies
         run: |
           python3 ./scripts/retry.py --timeout 1m -- \
+            brew update -q
+          python3 ./scripts/retry.py --timeout 1m -- \
             brew install -q \
             ccache \
             ninja
@@ -1202,6 +1204,8 @@ jobs:
 
       - name: Install Dependencies
         run: |
+          python3 ./scripts/retry.py --timeout 1m -- \
+            brew update -q
           python3 ./scripts/retry.py --timeout 1m -- \
             brew install -q \
             ccache \
