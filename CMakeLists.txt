@@ -126,7 +126,6 @@ set(DUCKDB_INCLUDE_DIRS
   src/duckdb/third_party/brotli/include
   src/duckdb/third_party/concurrentqueue
   src/duckdb/third_party/fast_float
-  src/duckdb/third_party/fastpforlib
   src/duckdb/third_party/fmt/include
   src/duckdb/third_party/fsst
   src/duckdb/third_party/httplib
@@ -221,6 +220,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/extension/parquet/column_reader.cpp
   src/duckdb/extension/parquet/column_writer.cpp
   src/duckdb/extension/parquet/parquet_column_schema.cpp
+  src/duckdb/extension/parquet/parquet_compression.cpp
   src/duckdb/extension/parquet/parquet_crypto.cpp
   src/duckdb/extension/parquet/parquet_extension.cpp
   src/duckdb/extension/parquet/parquet_field_id.cpp
@@ -240,7 +240,6 @@ set(DUCKDB_SRC_FILES
   src/duckdb/extension/parquet/read_single_parquet_file.cpp
   src/duckdb/extension/parquet/reader/variant/parquet_variant_shredding.cpp
   src/duckdb/extension/parquet/serialize_parquet.cpp
-  src/duckdb/extension/parquet/zstd_file_system.cpp
   src/duckdb/generated_extension_loader_package_build.cpp
   src/duckdb/src/common/adbc/adbc.cpp
   src/duckdb/src/common/crypto/md5.cpp
@@ -342,7 +341,6 @@ set(DUCKDB_SRC_FILES
   src/duckdb/third_party/brotli/enc/metablock.cpp
   src/duckdb/third_party/brotli/enc/static_dict.cpp
   src/duckdb/third_party/brotli/enc/utf8_util.cpp
-  src/duckdb/third_party/fastpforlib/bitpacking.cpp
   src/duckdb/third_party/fmt/format.cc
   src/duckdb/third_party/fsst/libfsst.cpp
   src/duckdb/third_party/hyperloglog/hyperloglog.cpp
@@ -467,6 +465,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/ub_src_common_allocator.cpp
   src/duckdb/ub_src_common_arrow.cpp
   src/duckdb/ub_src_common_arrow_appender.cpp
+  src/duckdb/ub_src_common_compression.cpp
   src/duckdb/ub_src_common_enums.cpp
   src/duckdb/ub_src_common_exception.cpp
   src/duckdb/ub_src_common_gzip.cpp
@@ -483,6 +482,7 @@ set(DUCKDB_SRC_FILES
   src/duckdb/ub_src_common_types_variant.cpp
   src/duckdb/ub_src_common_vector.cpp
   src/duckdb/ub_src_execution.cpp
+  src/duckdb/ub_src_execution_aggregate.cpp
   src/duckdb/ub_src_execution_expression_executor.cpp
   src/duckdb/ub_src_execution_index.cpp
   src/duckdb/ub_src_execution_index_art.cpp

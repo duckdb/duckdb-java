@@ -22,9 +22,9 @@
 
 #include "src/common/column_index.cpp"
 
-#include "src/common/compressed_file_system.cpp"
-
 #include "src/common/constants.cpp"
+
+#include "src/common/crc.cpp"
 
 #include "src/common/csv_writer.cpp"
 
@@ -51,8 +51,6 @@
 #include "src/common/filename_pattern.cpp"
 
 #include "src/common/fsst.cpp"
-
-#include "src/common/gzip_file_system.cpp"
 
 #include "src/common/hash_functions.cpp"
 

@@ -4,7 +4,6 @@
 
 #include "duckdb/common/checksum.hpp"
 #include "duckdb/common/time_point.hpp"
-#include "duckdb/common/compressed_file_system.hpp"
 #include "duckdb/common/exception.hpp"
 #include "duckdb/main/context.hpp"
 #include "duckdb/common/helper.hpp"
@@ -757,11 +756,11 @@ FileWriteMode BaseFileSystem::GetWriteMode(FileHandle &handle) {
 	return FileWriteMode::SEQUENTIAL;
 }
 
-unique_ptr<FileHandle> BaseFileSystem::OpenCompressedFile(Context &context, unique_ptr<FileHandle> handle, bool write) {
-	throw NotImplementedException("%s: OpenCompressedFile is not implemented!", GetName());
+bool BaseFileSystem::IsLocalFileSystem() const {
+	return false;
 }
 
-bool BaseFileSystem::IsLocalFileSystem() const {
+bool BaseFileSystem::IsCAPIFileSystem() const {
 	return false;
 }
 
@@ -947,8 +946,9 @@ void FileHandle::TryAddLogger(Context &context) {
 		return;
 	}
 
-	if (context.IsClient() && context.GetLogger().ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
-		logger = context.GetLoggerPtr();
+	auto client_logger = context.IsClient() ? context.GetLoggerPtr() : nullptr;
+	if (client_logger && client_logger->ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
+		logger = std::move(client_logger);
 		return;
 	}
 

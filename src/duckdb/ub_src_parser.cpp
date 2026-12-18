@@ -1,5 +1,7 @@
 #include "src/parser/base_expression.cpp"
 
+#include "src/parser/catalog_name_stripper.cpp"
+
 #include "src/parser/column_definition.cpp"
 
 #include "src/parser/column_list.cpp"
@@ -19,6 +21,8 @@
 #include "src/parser/parsed_expression_iterator.cpp"
 
 #include "src/parser/parser.cpp"
+
+#include "src/parser/parser_unicode_spaces.cpp"
 
 #include "src/parser/qualified_name.cpp"
 
