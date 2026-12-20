@@ -144,21 +144,24 @@ class DuckDBVector {
         }
     }
 
+    long getTimeNanos(int idx) {
+        long value = getLongFromConstlen(idx);
+        if (isType(DuckDBColumnType.TIME_WITH_TIME_ZONE)) {
+            return timeTzToNanos(value);
+        }
+        return isType(DuckDBColumnType.TIME_NS) ? value : TimeUnit.MICROSECONDS.toNanos(value);
+    }
+
     LocalTime getLocalTime(int idx) throws SQLException {
         if (isNull(idx)) {
             return null;
         }
 
         switch (duckdb_type) {
-        case TIME: {
-            long microseconds = getLongFromConstlen(idx);
-            long nanoseconds = TimeUnit.MICROSECONDS.toNanos(microseconds);
-            return LocalTime.ofNanoOfDay(nanoseconds);
-        }
-        case TIME_NS: {
-            long nanoseconds = getLongFromConstlen(idx);
-            return LocalTime.ofNanoOfDay(nanoseconds);
-        }
+        case TIME:
+        case TIME_NS:
+        case TIME_WITH_TIME_ZONE:
+            return localTimeFromNanos(getTimeNanos(idx));
         case TIMESTAMP:
         case TIMESTAMP_MS:
         case TIMESTAMP_NS:
@@ -424,16 +427,9 @@ class DuckDBVector {
 
         switch (duckdb_type) {
         case TIME:
-        case TIME_NS: {
-            LocalTime lt = getLocalTime(idx);
-            return Time.valueOf(lt);
-        }
-        case TIME_WITH_TIME_ZONE: {
-            long micros = getLongFromConstlen(idx);
-            OffsetTime ot = DuckDBTimestamp.toOffsetTime(micros);
-            LocalTime lt = ot.toLocalTime();
-            return Time.valueOf(lt);
-        }
+        case TIME_NS:
+        case TIME_WITH_TIME_ZONE:
+            return Time.valueOf(getLocalTime(idx));
         case TIMESTAMP:
         case TIMESTAMP_MS:
         case TIMESTAMP_NS:

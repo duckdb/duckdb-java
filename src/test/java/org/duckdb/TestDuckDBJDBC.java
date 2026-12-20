@@ -1791,8 +1791,8 @@ public class TestDuckDBJDBC {
                                  + "986049910576551282076245490090389328944075868508455133942304583236903222948165"
                                  + "808559332123348274797826204144723168738177180919299881250404026184124858368",
                              null));
-        correct_answer_map.put("time", asList(LocalTime.of(0, 0), LocalTime.parse("23:59:59.999999"), null));
-        correct_answer_map.put("time_ns", asList(LocalTime.of(0, 0), LocalTime.parse("23:59:59.999999"), null));
+        correct_answer_map.put("time", asList(LocalTime.MIDNIGHT, LocalTime.MAX, null));
+        correct_answer_map.put("time_ns", asList(LocalTime.MIDNIGHT, LocalTime.MAX, null));
         correct_answer_map.put("float", asList(-3.4028234663852886e+38f, 3.4028234663852886e+38f, null));
         correct_answer_map.put("double", asList(-1.7976931348623157e+308d, 1.7976931348623157e+308d, null));
         correct_answer_map.put("dec_4_1", asList(new BigDecimal("-999.9"), (new BigDecimal("999.9")), null));
@@ -1815,8 +1815,8 @@ public class TestDuckDBJDBC {
         correct_answer_map.put("map",
                                asList(mapOf(), mapOf("key1", "🦆🦆🦆🦆🦆🦆", "key2", "goose"), null));
         correct_answer_map.put("union", asList("Frank", (short) 5, null));
-        correct_answer_map.put(
-            "time_tz", asList(OffsetTime.parse("00:00+15:59:59"), OffsetTime.parse("23:59:59.999999-15:59:59"), null));
+        correct_answer_map.put("time_tz", asList(OffsetTime.parse("00:00+15:59:59"),
+                                                 LocalTime.MAX.atOffset(ZoneOffset.of("-15:59:59")), null));
         correct_answer_map.put("interval", asList("00:00:00", "83 years 3 months 999 days 00:16:39.999999", null));
         correct_answer_map.put("timestamp", asList(microsToTimestampNoThrow(-9223372022400000000L),
                                                    microsToTimestampNoThrow(9223372036854775806L), null));
@@ -1900,13 +1900,7 @@ public class TestDuckDBJDBC {
         try {
             String sql =
                 // TODO: remove excludes
-                "select * EXCLUDE(time, time_ns, time_tz, timestamp_tz_ns, empty_struct, tuple)"
-                + "\n    , CASE WHEN time = '24:00:00'::TIME THEN '23:59:59.999999'::TIME ELSE time END AS time"
-                + "\n    , CASE WHEN time_ns = '24:00:00'::TIME_NS THEN '23:59:59.999999'::TIME_NS ELSE time_ns END "
-                + "AS time_ns"
-                + "\n    , CASE WHEN time_tz = '24:00:00-15:59:59'::TIMETZ THEN '23:59:59.999999-15:59:59'::TIMETZ "
-                + "ELSE time_tz END AS time_tz"
-                + "\nfrom test_all_types()";
+                "select * EXCLUDE(timestamp_tz_ns, empty_struct, tuple) from test_all_types()";
 
             try (Connection conn = DriverManager.getConnection(JDBC_URL);
                  PreparedStatement stmt = conn.prepareStatement(sql)) {
