@@ -8,8 +8,138 @@ import java.sql.Time;
 import java.sql.Timestamp;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
+import java.util.Calendar;
+import java.util.GregorianCalendar;
+import java.util.Locale;
+import java.util.TimeZone;
 
 public class DuckDBTimestamp {
+
+    /*
+     * The java.sql.Timestamp and java.sql.Date values have the same fields (year, month, day, hour, ...) as the
+     * values of DuckDB, in the calendar of java.util.Date: Julian before the Gregorian cutover of the year 1582, with
+     * the BCE and CE eras. They are created with Timestamp#valueOf(LocalDateTime) and Date#valueOf(LocalDate), that
+     * keep the era.
+     *
+     * The opposite conversions of the JDK, Timestamp#toLocalDateTime() and Date#toLocalDate(), lose the era
+     * (JDK-8249280): a value of the year 491 BCE is converted to the year 491 CE. So the values that are older than
+     * FIELDS_MATCH_MILLIS are converted with the fields of a calendar here. The newer values are in the CE era and are
+     * the same in both calendars, they are converted by the JDK as before.
+     */
+
+    // 1583-01-01T00:00:00Z, the calendar of java.util.Date is the same as the one of java.time after the cutover year
+    private static final long FIELDS_MATCH_MILLIS =
+        LocalDate.of(1583, 1, 1).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli();
+
+    // The fields of the value of java.util.Date in the time zone, the BCE years are the years of java.time
+    private static LocalDateTime calendarFields(long millis, int nanos, TimeZone timeZone) {
+        GregorianCalendar cal = new GregorianCalendar(timeZone, Locale.ROOT);
+        cal.setTimeInMillis(millis);
+        int year = cal.get(Calendar.YEAR);
+        if (cal.get(Calendar.ERA) == GregorianCalendar.BC) {
+            // the year 1 BCE is the year 0 of java.time
+            year = 1 - year;
+        }
+        return LocalDateTime.of(year, cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH),
+                                cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), cal.get(Calendar.SECOND),
+                                nanos);
+    }
+
+    /**
+     * The date-time that has the same fields as the timestamp in the default time zone, the opposite of
+     * {@link Timestamp#valueOf(LocalDateTime)}. Unlike {@link Timestamp#toLocalDateTime()} it keeps the era.
+     */
+    static LocalDateTime sqlTimestampToLocalDateTime(Timestamp sqlTimestamp) {
+        if (sqlTimestamp.getTime() >= FIELDS_MATCH_MILLIS) {
+            return sqlTimestamp.toLocalDateTime();
+        }
+        return calendarFields(sqlTimestamp.getTime(), sqlTimestamp.getNanos(), TimeZone.getDefault());
+    }
+
+    // The number of days between the date of the value in java.time and its date in the calendar of java.util.Date
+    private static long calendarDays(long millis) {
+        TimeZone timeZone = TimeZone.getDefault();
+        long localDay = Math.floorDiv(millis + timeZone.getOffset(millis), 86_400_000L);
+        return calendarFields(millis, 0, timeZone).toLocalDate().toEpochDay() - localDay;
+    }
+
+    /**
+     * The instant of the timestamp. Unlike {@link Timestamp#toInstant()} it is moved to the day of java.time that has
+     * the same fields as the day of the timestamp, so the date of the timestamp is the same in all the conversions.
+     */
+    static Instant sqlTimestampToInstant(Timestamp sqlTimestamp) {
+        // the full instant, with the sub-millisecond precision
+        Instant instant = sqlTimestamp.toInstant();
+        if (sqlTimestamp.getTime() >= FIELDS_MATCH_MILLIS) {
+            return instant;
+        }
+        return instant.plus(calendarDays(sqlTimestamp.getTime()), ChronoUnit.DAYS);
+    }
+
+    /** The date-time of the timestamp in the time zone, that is the time zone of a Calendar of a JDBC call. */
+    static LocalDateTime sqlTimestampToLocalDateTime(Timestamp sqlTimestamp, TimeZone timeZone) {
+        return LocalDateTime.ofInstant(sqlTimestampToInstant(sqlTimestamp), timeZone.toZoneId());
+    }
+
+    /**
+     * The date that has the same fields as the SQL date in the default time zone, the opposite of
+     * {@link Date#valueOf(LocalDate)}. Unlike {@link Date#toLocalDate()} it keeps the era.
+     */
+    static LocalDate sqlDateToLocalDate(Date sqlDate) {
+        if (sqlDate.getTime() >= FIELDS_MATCH_MILLIS) {
+            return sqlDate.toLocalDate();
+        }
+        return calendarFields(sqlDate.getTime(), 0, TimeZone.getDefault()).toLocalDate();
+    }
+
+    /** The date of the SQL date in the time zone, that is the time zone of a Calendar of a JDBC call. */
+    static LocalDate sqlDateToLocalDate(Date sqlDate, TimeZone timeZone) {
+        Instant instant = Instant.ofEpochMilli(sqlDate.getTime());
+        if (sqlDate.getTime() < FIELDS_MATCH_MILLIS) {
+            instant = instant.plus(calendarDays(sqlDate.getTime()), ChronoUnit.DAYS);
+        }
+        return instant.atZone(timeZone.toZoneId()).toLocalDate();
+    }
+
+    /**
+     * The text of the timestamp in the format of {@link Timestamp#toString()}, that does not print the era. The
+     * BCE timestamps are printed with the year of java.time, the same as the dates: 0000 is 1 BCE, -0490 is 491 BCE.
+     */
+    static String sqlTimestampToString(Timestamp sqlTimestamp) {
+        if (sqlTimestamp.getTime() >= FIELDS_MATCH_MILLIS) {
+            return sqlTimestamp.toString();
+        }
+        LocalDateTime ldt = sqlTimestampToLocalDateTime(sqlTimestamp);
+        if (ldt.getYear() > 0) {
+            return sqlTimestamp.toString();
+        }
+        StringBuilder sb = new StringBuilder(32);
+        if (ldt.getYear() < 0) {
+            sb.append('-');
+        }
+        appendPadded(sb, -ldt.getYear(), 4).append('-');
+        appendPadded(sb, ldt.getMonthValue(), 2).append('-');
+        appendPadded(sb, ldt.getDayOfMonth(), 2).append(' ');
+        appendPadded(sb, ldt.getHour(), 2).append(':');
+        appendPadded(sb, ldt.getMinute(), 2).append(':');
+        appendPadded(sb, ldt.getSecond(), 2).append('.');
+        // the fraction has no trailing zeros, but has at least one digit
+        appendPadded(sb, ldt.getNano(), 9);
+        int len = sb.length();
+        while (sb.charAt(len - 1) == '0' && sb.charAt(len - 2) != '.') {
+            len--;
+        }
+        sb.setLength(len);
+        return sb.toString();
+    }
+
+    private static StringBuilder appendPadded(StringBuilder sb, int value, int width) {
+        String digits = Integer.toString(value);
+        for (int i = digits.length(); i < width; i++) {
+            sb.append('0');
+        }
+        return sb.append(digits);
+    }
 
     public DuckDBTimestamp(long timeMicros) {
         this.timeMicros = timeMicros;
@@ -24,7 +154,7 @@ public class DuckDBTimestamp {
     }
 
     public DuckDBTimestamp(Timestamp sqlTimestamp) {
-        this.timeMicros = localDateTime2Micros(sqlTimestamp.toLocalDateTime());
+        this.timeMicros = localDateTime2Micros(sqlTimestampToLocalDateTime(sqlTimestamp));
     }
 
     protected long timeMicros;
@@ -124,7 +254,7 @@ public class DuckDBTimestamp {
         } else if (x instanceof LocalDateTime) {
             x = new DuckDBTimestamp((LocalDateTime) x);
         } else if (x instanceof LocalDate) {
-            x = new DuckDBDate(Date.valueOf((LocalDate) x));
+            x = new DuckDBDate((LocalDate) x);
         } else if (x instanceof OffsetDateTime) {
             x = new DuckDBTimestampTZ((OffsetDateTime) x);
         } else if (x instanceof Date) {
@@ -150,7 +280,7 @@ public class DuckDBTimestamp {
     }
 
     public static long getMicroseconds(Timestamp sqlTimestamp) {
-        return localDateTime2Micros(sqlTimestamp.toLocalDateTime());
+        return localDateTime2Micros(sqlTimestampToLocalDateTime(sqlTimestamp));
     }
 
     public long getMicrosEpoch() {

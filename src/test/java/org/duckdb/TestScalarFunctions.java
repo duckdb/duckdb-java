@@ -26,6 +26,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TimeZone;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
@@ -1174,6 +1175,67 @@ public class TestScalarFunctions {
                                     assertNullRow(rs);
                                     assertFalse(rs.next());
                                 });
+    }
+
+    public static void test_register_scalar_function_builder_java_function_sql_date_bce() throws Exception {
+        Function<java.sql.Date, java.sql.Date> identity = value -> value;
+        assertUnaryJavaFunction("java_sql_date_identity_function", java.sql.Date.class, java.sql.Date.class, identity,
+                                "SELECT CAST(java_sql_date_identity_function(v) AS VARCHAR) FROM (VALUES "
+                                    + "(DATE '2639-06-22 (BC)'), (DATE '0001-01-01 (BC)'), (DATE '0001-01-01'), "
+                                    + "(DATE '1000-01-01'), (DATE '2024-07-21')) t(v)",
+                                rs -> {
+                                    for (String expected : new String[] {"2639-06-22 (BC)", "0001-01-01 (BC)",
+                                                                         "0001-01-01", "1000-01-01", "2024-07-21"}) {
+                                        assertTrue(rs.next());
+                                        assertEquals(rs.getString(1), expected);
+                                    }
+                                    assertFalse(rs.next());
+                                });
+    }
+
+    public static void test_register_scalar_function_builder_java_function_sql_timestamp_bce() throws Exception {
+        Function<java.sql.Timestamp, java.sql.Timestamp> identity = value -> value;
+        assertUnaryJavaFunction(
+            "java_sql_timestamp_identity_function", java.sql.Timestamp.class, java.sql.Timestamp.class, identity,
+            "SELECT CAST(java_sql_timestamp_identity_function(v) AS VARCHAR) FROM (VALUES "
+                + "(TIMESTAMP '0491-09-12 (BC) 09:00:00.123456'), (TIMESTAMP '0001-12-31 (BC) 23:59:59'), "
+                + "(TIMESTAMP '1000-01-01 10:30:00'), (TIMESTAMP '2024-07-21 12:34:56.123456')) t(v)",
+            rs -> {
+                for (String expected : new String[] {"0491-09-12 (BC) 09:00:00.123456", "0001-12-31 (BC) 23:59:59",
+                                                     "1000-01-01 10:30:00", "2024-07-21 12:34:56.123456"}) {
+                    assertTrue(rs.next());
+                    assertEquals(rs.getString(1), expected);
+                }
+                assertFalse(rs.next());
+            });
+    }
+
+    public static void test_register_scalar_function_timestamptz_set_timestamp_bce() throws Exception {
+        TimeZone defaultTimeZone = TimeZone.getDefault();
+        // a time zone with a fixed offset has the same offset in java.util and in java.time
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        try {
+            assertUnaryScalarFunction(
+                "java_copy_timestamptz_with_timestamp_bce", DuckDBColumnType.TIMESTAMP_WITH_TIME_ZONE,
+                DuckDBColumnType.TIMESTAMP_WITH_TIME_ZONE,
+                (input, output)
+                    -> {
+                    input.stream().forEach(
+                        rowIndex -> output.setTimestamp(rowIndex, input.vector(0).getTimestamp(rowIndex)));
+                },
+                "SELECT java_copy_timestamptz_with_timestamp_bce(v) = v FROM (VALUES "
+                    + "(TIMESTAMPTZ '0491-09-12 (BC) 09:00:00.123456+00'), (TIMESTAMPTZ '1000-01-01 10:30:00+00'), "
+                    + "(TIMESTAMPTZ '2024-07-21 12:34:56.123456+02:00')) t(v)",
+                rs -> {
+                    for (int i = 0; i < 3; i++) {
+                        assertTrue(rs.next());
+                        assertTrue(rs.getBoolean(1), "row " + i);
+                    }
+                    assertFalse(rs.next());
+                });
+        } finally {
+            TimeZone.setDefault(defaultTimeZone);
+        }
     }
 
     public static void test_register_scalar_function_builder_java_function_java_util_date_class_mapping()
