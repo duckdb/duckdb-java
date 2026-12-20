@@ -117,6 +117,21 @@ public class TestClosure {
         assertTrue(appender.isClosed());
     }
 
+    // The rows of an appender, that cannot be written, are reported when the connection is closed
+    public static void test_appender_failure_on_conn_close() throws Exception {
+        DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+        try (Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE tab1(col1 INT PRIMARY KEY)");
+        }
+        DuckDBAppender appender = conn.createAppender("tab1");
+        appender.beginRow().append(42).endRow().beginRow().append(42).endRow();
+        String message = assertThrows(conn::close, SQLException.class);
+        assertTrue(message.contains("constraint violation"), message);
+        assertTrue(appender.isClosed());
+        assertTrue(conn.isClosed());
+        conn.close();
+    }
+
     public static void test_results_auto_closed_on_conn_close() throws Exception {
         Connection conn = DriverManager.getConnection(JDBC_URL);
         Statement stmt = conn.createStatement();
@@ -204,6 +219,89 @@ public class TestClosure {
                 rs.nextChunk();
             }
             assertTrue(ps.isClosed());
+        }
+    }
+
+    // closeOnCompletion has no effect on the executions that produce no result sets
+    public static void test_close_on_completion_update() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL)) {
+            Statement stmt = conn.createStatement();
+            stmt.closeOnCompletion();
+            assertFalse(stmt.execute("CREATE TABLE tab1 (col1 INTEGER)"));
+            assertFalse(stmt.isClosed());
+            assertEquals(stmt.executeUpdate("INSERT INTO tab1 VALUES (41)"), 1);
+            assertFalse(stmt.isClosed());
+            assertFalse(stmt.execute("INSERT INTO tab1 VALUES (42)"));
+            assertEquals(stmt.getUpdateCount(), 1);
+            assertFalse(stmt.isClosed());
+
+            PreparedStatement ps = conn.prepareStatement("INSERT INTO tab1 VALUES (?)");
+            ps.closeOnCompletion();
+            ps.setInt(1, 43);
+            assertEquals(ps.executeUpdate(), 1);
+            assertFalse(ps.isClosed());
+            ps.setInt(1, 44);
+            assertFalse(ps.execute());
+            assertEquals(ps.getUpdateCount(), 1);
+            assertFalse(ps.isClosed());
+            ps.close();
+
+            PreparedStatement psKeys =
+                conn.prepareStatement("INSERT INTO tab1 VALUES (?)", Statement.RETURN_GENERATED_KEYS);
+            psKeys.closeOnCompletion();
+            psKeys.setInt(1, 45);
+            assertEquals(psKeys.executeUpdate(), 1);
+            assertFalse(psKeys.isClosed());
+            psKeys.close();
+
+            // the statement is still closed with its result set
+            try (ResultSet rs = stmt.executeQuery("SELECT count(*) FROM tab1")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getLong(1), 5L);
+                assertFalse(stmt.isClosed());
+            }
+            assertTrue(stmt.isClosed());
+        }
+    }
+
+    public static void test_close_on_completion_batch() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL)) {
+            Statement stmt = conn.createStatement();
+            stmt.closeOnCompletion();
+            stmt.addBatch("CREATE TABLE tab1 (col1 INTEGER)");
+            stmt.addBatch("INSERT INTO tab1 VALUES (41)");
+            stmt.addBatch("INSERT INTO tab1 VALUES (42), (43)");
+            int[] counts = stmt.executeBatch();
+            assertEquals(counts.length, 3);
+            assertEquals(counts[1], 1);
+            assertEquals(counts[2], 2);
+            assertFalse(stmt.isClosed());
+
+            PreparedStatement ps = conn.prepareStatement("INSERT INTO tab1 VALUES (?)");
+            ps.closeOnCompletion();
+            for (int i = 44; i < 47; i++) {
+                ps.setInt(1, i);
+                ps.addBatch();
+            }
+            int[] psCounts = ps.executeBatch();
+            assertEquals(psCounts.length, 3);
+            for (int count : psCounts) {
+                assertEquals(count, 1);
+            }
+            assertFalse(ps.isClosed());
+            assertEquals(ps.getUpdateCount(), 1);
+            // the statement can be used again
+            ps.setInt(1, 47);
+            ps.addBatch();
+            assertEquals(ps.executeBatch()[0], 1);
+            assertFalse(ps.isClosed());
+            ps.close();
+
+            try (ResultSet rs = stmt.executeQuery("SELECT count(*) FROM tab1")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getLong(1), 7L);
+            }
+            assertTrue(stmt.isClosed());
         }
     }
 

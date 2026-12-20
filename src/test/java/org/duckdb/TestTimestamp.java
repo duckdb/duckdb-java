@@ -354,6 +354,18 @@ public class TestTimestamp {
         }
     }
 
+    public static void test_localdate_historical_dates() throws Exception {
+        String sql = "SELECT DATE '0001-01-01 (BC)', DATE '1582-10-10' AS reform_date, NULL::DATE";
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            assertTrue(rs.next());
+            assertEquals(rs.getObject(1, LocalDate.class), LocalDate.of(0, 1, 1));
+            assertEquals(rs.getObject("reform_date", LocalDate.class), LocalDate.of(1582, 10, 10));
+            assertNull(rs.getObject(3, LocalDate.class));
+            assertTrue(rs.wasNull());
+        }
+    }
+
     // Longer, resource intensive test - might be commented out for a quick test run
     public static void test_lots_of_timestamps() throws Exception {
         try (Connection conn = DriverManager.getConnection(JDBC_URL)) {
@@ -588,6 +600,344 @@ public class TestTimestamp {
             assertEquals(rs.getDate("d"), Date.valueOf(LocalDate.of(-5130, 8, 5)));
 
             assertFalse(rs.next());
+        }
+    }
+
+    // The text of the parameter in DuckDB, the BCE values are printed there as '2639-06-22 (BC)'
+    private static String executeForText(PreparedStatement ps) throws Exception {
+        try (ResultSet rs = ps.executeQuery()) {
+            assertTrue(rs.next());
+            return rs.getString(1);
+        }
+    }
+
+    public static void test_bce_date_params() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL);
+             PreparedStatement ps = conn.prepareStatement("SELECT CAST(?::DATE AS VARCHAR)")) {
+            // the year 2639 BCE is the year -2638 of java.time, 1 BCE is the year 0
+            ps.setObject(1, LocalDate.of(-2638, 6, 22));
+            assertEquals(executeForText(ps), "2639-06-22 (BC)");
+            ps.setObject(1, LocalDate.of(0, 1, 1));
+            assertEquals(executeForText(ps), "0001-01-01 (BC)");
+            ps.setObject(1, LocalDate.of(1, 1, 1));
+            assertEquals(executeForText(ps), "0001-01-01");
+            // the days that are skipped by the Gregorian reform
+            ps.setObject(1, LocalDate.of(1582, 10, 10));
+            assertEquals(executeForText(ps), "1582-10-10");
+
+            ps.setDate(1, Date.valueOf(LocalDate.of(-2638, 6, 22)));
+            assertEquals(executeForText(ps), "2639-06-22 (BC)");
+            ps.setObject(1, Date.valueOf(LocalDate.of(0, 12, 31)));
+            assertEquals(executeForText(ps), "0001-12-31 (BC)");
+            ps.setDate(1, Date.valueOf(LocalDate.of(1, 1, 1)));
+            assertEquals(executeForText(ps), "0001-01-01");
+            ps.setDate(1, Date.valueOf(LocalDate.of(1000, 1, 1)));
+            assertEquals(executeForText(ps), "1000-01-01");
+            ps.setDate(1, Date.valueOf(LocalDate.of(2024, 7, 21)));
+            assertEquals(executeForText(ps), "2024-07-21");
+        }
+    }
+
+    public static void test_bce_timestamp_params() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL);
+             PreparedStatement ps = conn.prepareStatement("SELECT CAST(?::TIMESTAMP AS VARCHAR)")) {
+            LocalDateTime bce = LocalDateTime.of(-490, 9, 12, 9, 0, 0, 123456000);
+            ps.setObject(1, bce);
+            assertEquals(executeForText(ps), "0491-09-12 (BC) 09:00:00.123456");
+            ps.setTimestamp(1, Timestamp.valueOf(bce));
+            assertEquals(executeForText(ps), "0491-09-12 (BC) 09:00:00.123456");
+            ps.setObject(1, Timestamp.valueOf(bce));
+            assertEquals(executeForText(ps), "0491-09-12 (BC) 09:00:00.123456");
+
+            // the last second of the BCE era and the first one of the CE era
+            ps.setTimestamp(1, Timestamp.valueOf(LocalDateTime.of(0, 12, 31, 23, 59, 59)));
+            assertEquals(executeForText(ps), "0001-12-31 (BC) 23:59:59");
+            ps.setTimestamp(1, Timestamp.valueOf(LocalDateTime.of(1, 1, 1, 0, 0, 0)));
+            assertEquals(executeForText(ps), "0001-01-01 00:00:00");
+
+            ps.setTimestamp(1, Timestamp.valueOf(LocalDateTime.of(1000, 1, 1, 10, 30, 0)));
+            assertEquals(executeForText(ps), "1000-01-01 10:30:00");
+            ps.setTimestamp(1, Timestamp.valueOf(LocalDateTime.of(2024, 7, 21, 12, 34, 56, 123456000)));
+            assertEquals(executeForText(ps), "2024-07-21 12:34:56.123456");
+        }
+
+        try (Connection conn = DriverManager.getConnection(JDBC_URL);
+             PreparedStatement ps = conn.prepareStatement("SELECT CAST(? AS VARCHAR)")) {
+            Struct struct = conn.createStruct("STRUCT(d DATE, ts TIMESTAMP)",
+                                              new Object[] {Date.valueOf(LocalDate.of(-2638, 6, 22)),
+                                                            Timestamp.valueOf(LocalDateTime.of(-490, 9, 12, 9, 0, 0))});
+            ps.setObject(1, struct);
+            assertEquals(executeForText(ps), "{'d': '2639-06-22 (BC)', 'ts': '0491-09-12 (BC) 09:00:00'}");
+        }
+    }
+
+    public static void test_bce_params_with_calendar() throws Exception {
+        TimeZone defaultTimeZone = TimeZone.getDefault();
+        // the time zones with fixed offsets are used, they have the same offsets in java.util and in java.time
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        try (Connection conn = DriverManager.getConnection(JDBC_URL);
+             PreparedStatement psTimestamp = conn.prepareStatement("SELECT CAST(?::TIMESTAMP AS VARCHAR)");
+             PreparedStatement psDate = conn.prepareStatement("SELECT CAST(?::DATE AS VARCHAR)")) {
+            Calendar utc = new GregorianCalendar(TimeZone.getTimeZone("UTC"));
+            Calendar plusTwo = new GregorianCalendar(TimeZone.getTimeZone("GMT+02:00"));
+
+            Timestamp bce = Timestamp.valueOf(LocalDateTime.of(-490, 9, 12, 23, 0, 0, 123456000));
+            psTimestamp.setTimestamp(1, bce, utc);
+            assertEquals(executeForText(psTimestamp), "0491-09-12 (BC) 23:00:00.123456");
+            psTimestamp.setTimestamp(1, bce, plusTwo);
+            assertEquals(executeForText(psTimestamp), "0491-09-13 (BC) 01:00:00.123456");
+
+            // the date and the time of the day are not changed for the CE timestamps before the Gregorian reform
+            Timestamp julian = Timestamp.valueOf(LocalDateTime.of(1000, 1, 1, 10, 30, 0));
+            psTimestamp.setTimestamp(1, julian, utc);
+            assertEquals(executeForText(psTimestamp), "1000-01-01 10:30:00");
+            psTimestamp.setTimestamp(1, julian, plusTwo);
+            assertEquals(executeForText(psTimestamp), "1000-01-01 12:30:00");
+
+            Timestamp modern = Timestamp.valueOf(LocalDateTime.of(2024, 7, 21, 12, 34, 56, 123456000));
+            psTimestamp.setTimestamp(1, modern, plusTwo);
+            assertEquals(executeForText(psTimestamp), "2024-07-21 14:34:56.123456");
+
+            psDate.setDate(1, Date.valueOf(LocalDate.of(-2638, 6, 22)), utc);
+            assertEquals(executeForText(psDate), "2639-06-22 (BC)");
+            psDate.setDate(1, Date.valueOf(LocalDate.of(-2638, 6, 22)), plusTwo);
+            assertEquals(executeForText(psDate), "2639-06-22 (BC)");
+            psDate.setDate(1, Date.valueOf(LocalDate.of(1000, 1, 1)), utc);
+            assertEquals(executeForText(psDate), "1000-01-01");
+            psDate.setDate(1, Date.valueOf(LocalDate.of(2024, 7, 21)), plusTwo);
+            assertEquals(executeForText(psDate), "2024-07-21");
+        } finally {
+            TimeZone.setDefault(defaultTimeZone);
+        }
+    }
+
+    public static void test_bce_timestamp_read() throws Exception {
+        String sql = "SELECT TIMESTAMP '0491-09-12 (BC) 09:00:00.123456' AS ts,"
+                     + " '0001-01-01 (BC) 00:00:00'::TIMESTAMP_S AS ts_s,"
+                     + " '0002-12-31 (BC) 23:59:59.123'::TIMESTAMP_MS AS ts_ms,"
+                     + " TIMESTAMP '1000-01-01 10:30:00' AS ts_julian,"
+                     + " DATE '2639-06-22 (BC)' AS d";
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            assertTrue(rs.next());
+
+            LocalDateTime ts = LocalDateTime.of(-490, 9, 12, 9, 0, 0, 123456000);
+            assertEquals(rs.getObject("ts", LocalDateTime.class), ts);
+            // the legacy values have the same fields, the era is not printed by them
+            assertEquals(rs.getTimestamp("ts"), Timestamp.valueOf(ts));
+            assertEquals(rs.getObject("ts"), Timestamp.valueOf(ts));
+            assertEquals(rs.getTimestamp("ts").toString(), "0491-09-12 09:00:00.123456");
+            assertEquals(rs.getDate("ts"), Date.valueOf(ts.toLocalDate()));
+            // the text has the year of java.time, the same as the text of the dates
+            assertEquals(rs.getString("ts"), "-0490-09-12 09:00:00.123456");
+
+            assertEquals(rs.getObject("ts_s", LocalDateTime.class), LocalDateTime.of(0, 1, 1, 0, 0, 0));
+            assertEquals(rs.getString("ts_s"), "0000-01-01 00:00:00.0");
+            assertEquals(rs.getObject("ts_ms", LocalDateTime.class),
+                         LocalDateTime.of(-1, 12, 31, 23, 59, 59, 123000000));
+            assertEquals(rs.getString("ts_ms"), "-0001-12-31 23:59:59.123");
+
+            assertEquals(rs.getObject("ts_julian", LocalDateTime.class), LocalDateTime.of(1000, 1, 1, 10, 30, 0));
+            assertEquals(rs.getString("ts_julian"), "1000-01-01 10:30:00.0");
+
+            assertEquals(rs.getObject("d"), LocalDate.of(-2638, 6, 22));
+            assertEquals(rs.getObject("d", LocalDate.class), LocalDate.of(-2638, 6, 22));
+            assertEquals(rs.getDate("d"), Date.valueOf(LocalDate.of(-2638, 6, 22)));
+            assertEquals(rs.getString("d"), "-2638-06-22");
+            assertEquals(rs.getObject("d", LocalDateTime.class), LocalDateTime.of(-2638, 6, 22, 0, 0, 0));
+
+            assertFalse(rs.next());
+        }
+
+        // the text of the BCE values is accepted by DuckDB
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT TIMESTAMP '-0490-09-12 09:00:00.123456' = TIMESTAMP "
+                                              + "'0491-09-12 (BC) 09:00:00.123456', DATE '-2638-06-22' = DATE "
+                                              + "'2639-06-22 (BC)'")) {
+            assertTrue(rs.next());
+            assertTrue(rs.getBoolean(1));
+            assertTrue(rs.getBoolean(2));
+        }
+    }
+
+    // The values that are read from a table are found there when they are bound back as the parameters
+    public static void test_bce_round_trip() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE bce (id INTEGER, d DATE, ts TIMESTAMP)");
+            stmt.execute("INSERT INTO bce VALUES"
+                         + " (1, '2639-06-22 (BC)', '0491-09-12 (BC) 09:00:00.123456'),"
+                         + " (2, '0001-01-01 (BC)', '0001-12-31 (BC) 23:59:59'),"
+                         + " (3, '0001-01-01', '0001-01-01 00:00:00'),"
+                         + " (4, '1000-01-01', '1000-01-01 10:30:00'),"
+                         + " (5, '1582-10-04', '1582-10-15 00:00:00'),"
+                         + " (6, '2024-07-21', '2024-07-21 12:34:56.123456')");
+            try (ResultSet rs = stmt.executeQuery("SELECT id, d, ts FROM bce ORDER BY id");
+                 PreparedStatement ps = conn.prepareStatement("SELECT id FROM bce WHERE d = ? AND ts = ?")) {
+                int rows = 0;
+                while (rs.next()) {
+                    rows++;
+                    int id = rs.getInt(1);
+
+                    ps.setDate(1, rs.getDate(2));
+                    ps.setTimestamp(2, rs.getTimestamp(3));
+                    assertRoundTrip(ps, id);
+
+                    // LocalDate and java.sql.Timestamp
+                    ps.setObject(1, rs.getObject(2));
+                    ps.setObject(2, rs.getObject(3));
+                    assertRoundTrip(ps, id);
+
+                    ps.setObject(1, rs.getObject(2, LocalDate.class));
+                    ps.setObject(2, rs.getObject(3, LocalDateTime.class));
+                    assertRoundTrip(ps, id);
+
+                    // the text of the values
+                    ps.setString(1, rs.getString(2));
+                    ps.setString(2, rs.getString(3));
+                    assertRoundTrip(ps, id);
+                }
+                assertEquals(rows, 6);
+            }
+        }
+    }
+
+    private static void assertRoundTrip(PreparedStatement ps, int id) throws Exception {
+        try (ResultSet rs = ps.executeQuery()) {
+            assertTrue(rs.next(), "row " + id + " is not found");
+            assertEquals(rs.getInt(1), id);
+            assertFalse(rs.next());
+        }
+    }
+
+    // The conversions of the legacy values are the opposite ones to the conversions of the JDK in all time zones
+    public static void test_bce_sql_types_conversion() throws Exception {
+        LocalDateTime[] values = {LocalDateTime.of(-5000, 3, 1, 0, 0, 0),
+                                  LocalDateTime.of(-490, 9, 12, 9, 0, 0, 123456000),
+                                  LocalDateTime.of(-100, 2, 28, 12, 0, 0),
+                                  LocalDateTime.of(-1, 12, 31, 23, 59, 59),
+                                  LocalDateTime.of(0, 1, 1, 0, 0, 0),
+                                  LocalDateTime.of(0, 12, 31, 23, 59, 59, 999999000),
+                                  LocalDateTime.of(1, 1, 1, 0, 0, 0),
+                                  LocalDateTime.of(4, 2, 29, 6, 0, 0),
+                                  LocalDateTime.of(1000, 1, 1, 10, 30, 0),
+                                  LocalDateTime.of(1582, 10, 4, 12, 0, 0),
+                                  LocalDateTime.of(1582, 10, 15, 0, 0, 0),
+                                  LocalDateTime.of(1582, 12, 31, 23, 0, 0),
+                                  LocalDateTime.of(1583, 1, 1, 0, 0, 0),
+                                  LocalDateTime.of(1700, 6, 15, 12, 0, 0),
+                                  LocalDateTime.of(1969, 12, 31, 23, 59, 59, 987654000),
+                                  LocalDateTime.of(2024, 7, 21, 12, 34, 56, 123456000)};
+        TimeZone defaultTimeZone = TimeZone.getDefault();
+        try {
+            for (String id : new String[] {"UTC", "America/New_York", "Asia/Kolkata", "Europe/Dublin",
+                                           "Pacific/Kiritimati", "Pacific/Pago_Pago"}) {
+                TimeZone.setDefault(TimeZone.getTimeZone(id));
+                for (LocalDateTime ldt : values) {
+                    String label = ldt + " in " + id;
+                    Timestamp timestamp = Timestamp.valueOf(ldt);
+                    assertEquals(DuckDBTimestamp.sqlTimestampToLocalDateTime(timestamp), ldt, label);
+                    assertEquals(new DuckDBTimestamp(timestamp).toLocalDateTime(), ldt, label);
+                    assertEquals(new DuckDBTimestamp(timestamp).toSqlTimestamp(), timestamp, label);
+
+                    LocalDate ld = ldt.toLocalDate();
+                    Date date = Date.valueOf(ld);
+                    assertEquals(DuckDBTimestamp.sqlDateToLocalDate(date), ld, label);
+                    assertEquals(new DuckDBDate(date).getDaysSinceEpoch(), ld.toEpochDay(), label);
+                    assertEquals(new DuckDBDate(ld).getDaysSinceEpoch(), ld.toEpochDay(), label);
+                }
+            }
+        } finally {
+            TimeZone.setDefault(defaultTimeZone);
+        }
+    }
+
+    public static void test_bce_varchar() throws Exception {
+        LocalDateTime ldt = LocalDateTime.of(-490, 9, 12, 9, 0, 0, 123456000);
+        LocalDate ld = LocalDate.of(-2638, 6, 22);
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            // the text of DuckDB and the text with the year of java.time
+            for (String text : new String[] {"0491-09-12 (BC) 09:00:00.123456", "-0490-09-12 09:00:00.123456",
+                                             "  491-9-12 (BC) 9:0:0.123456000 "}) {
+                try (ResultSet rs = stmt.executeQuery("SELECT '" + text + "'::VARCHAR")) {
+                    assertTrue(rs.next());
+                    assertEquals(rs.getTimestamp(1), Timestamp.valueOf(ldt), text);
+                    assertEquals(DuckDBTimestamp.sqlTimestampToLocalDateTime(rs.getTimestamp(1)), ldt, text);
+                    assertEquals(rs.getTimestamp(1, new GregorianCalendar(TimeZone.getTimeZone("GMT+02:00"))),
+                                 Timestamp.valueOf(ldt), text);
+                }
+            }
+            for (String text : new String[] {"2639-06-22 (BC)", "-2638-06-22", " 2639-6-22 (BC) "}) {
+                try (ResultSet rs = stmt.executeQuery("SELECT '" + text + "'::VARCHAR")) {
+                    assertTrue(rs.next());
+                    assertEquals(rs.getDate(1), Date.valueOf(ld), text);
+                    assertEquals(DuckDBTimestamp.sqlDateToLocalDate(rs.getDate(1)), ld, text);
+                }
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT '0491-09-12 (BC) 09:00:00'::VARCHAR, '0001-01-01 (BC)'")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getTimestamp(1), Timestamp.valueOf(LocalDateTime.of(-490, 9, 12, 9, 0, 0)));
+                assertEquals(rs.getDate(2), Date.valueOf(LocalDate.of(0, 1, 1)));
+            }
+
+            // the text, that DuckDB and getString return for the values, is read as the same values
+            try (ResultSet rs =
+                     stmt.executeQuery("SELECT ts, CAST(ts AS VARCHAR), d, CAST(d AS VARCHAR) FROM (VALUES"
+                                       + " (TIMESTAMP '0491-09-12 (BC) 09:00:00.123456', DATE '0491-09-12 (BC)'),"
+                                       + " (TIMESTAMP '0001-12-31 (BC) 23:59:59', DATE '0001-01-01 (BC)'),"
+                                       + " (TIMESTAMP '0002-01-01 (BC) 00:00:00', DATE '0002-12-31 (BC)'),"
+                                       + " (TIMESTAMP '5001-03-01 (BC) 00:00:00.5', DATE '2639-06-22 (BC)'),"
+                                       + " (TIMESTAMP '290309-12-22 (BC) 00:00:00', DATE '5877642-06-25 (BC)'),"
+                                       + " (TIMESTAMP '0001-01-01 00:00:00', DATE '0001-01-01'),"
+                                       + " (TIMESTAMP '1000-01-01 10:30:00', DATE '1000-01-01'),"
+                                       + " (TIMESTAMP '2024-07-21 12:34:56.123456', DATE '2024-07-21')"
+                                       + ") t(ts, d)");
+                 PreparedStatement ps = conn.prepareStatement("SELECT ?::VARCHAR, ?::VARCHAR")) {
+                int rows = 0;
+                while (rs.next()) {
+                    String label = rs.getString(2) + ", " + rs.getString(4);
+                    assertEquals(rs.getTimestamp(2), rs.getTimestamp(1), label);
+                    assertEquals(rs.getDate(4), rs.getDate(3), label);
+                    ps.setString(1, rs.getString(1));
+                    ps.setString(2, rs.getString(3));
+                    try (ResultSet rsText = ps.executeQuery()) {
+                        assertTrue(rsText.next());
+                        assertEquals(rsText.getTimestamp(1), rs.getTimestamp(1), label);
+                        assertEquals(rsText.getDate(2), rs.getDate(3), label);
+                    }
+                    rows++;
+                }
+                assertEquals(rows, 8);
+            }
+
+            // the time is required in the text of a timestamp and is not allowed in the text of a date
+            for (String text :
+                 new String[] {"0491-09-12 (BC)", "-0490-09-12", "0491-09-12 (BC) 09:00", "0491-09-12 (BC) 09:00:00+00",
+                               "0491-09-12 09:00:00 (BC)", "0491-13-12 (BC) 09:00:00", "0491-09-12 (BC) 24:00:00",
+                               "-0490-09-12 (BC) 09:00:00", "0000-09-12 (BC) 09:00:00", "-0000-09-12 09:00:00"}) {
+                try (ResultSet rs = stmt.executeQuery("SELECT '" + text + "'::VARCHAR")) {
+                    assertTrue(rs.next());
+                    try {
+                        rs.getTimestamp(1);
+                        fail("no exception for: " + text);
+                    } catch (SQLException e) {
+                        assertEquals(e.getErrorCode(), ErrorCode.VECTOR_BCE_TEXT_INVALID.getCode(), text);
+                        assertTrue(e.getMessage().contains(text), e.getMessage());
+                    }
+                }
+            }
+            for (String text : new String[] {"0491-09-12 (BC) 09:00:00", "-0490-09-12 09:00:00", "0491-02-30 (BC)",
+                                             "-0490-09", "0491-09-12(BC)", "(BC)", "-"}) {
+                try (ResultSet rs = stmt.executeQuery("SELECT '" + text + "'::VARCHAR")) {
+                    assertTrue(rs.next());
+                    try {
+                        rs.getDate(1);
+                        fail("no exception for: " + text);
+                    } catch (SQLException e) {
+                        assertEquals(e.getErrorCode(), ErrorCode.VECTOR_BCE_TEXT_INVALID.getCode(), text);
+                        assertTrue(e.getMessage().contains(text), e.getMessage());
+                    }
+                }
+            }
         }
     }
 
