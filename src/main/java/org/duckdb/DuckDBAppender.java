@@ -96,6 +96,8 @@ public class DuckDBAppender implements AutoCloseable {
     private final List<Column> columns;
 
     private long rowIdx = 0;
+    // the size of the strings and blobs of the chunk that are not inlined
+    private long chunkVarlenBytes = 0;
 
     private Column currentColumn = null;
     private Column prevColumn = null;
@@ -171,15 +173,15 @@ public class DuckDBAppender implements AutoCloseable {
         }
 
         rowIdx++;
-        Column prev = prevColumn;
         this.prevColumn = null;
         if (rowIdx >= MAX_TOP_LEVEL_ROWS) {
+            // the full chunk is moved to the buffer, that is written to the table when it is large enough
+            appenderRefLock.lock();
             try {
-                flush();
-            } catch (SQLException e) {
-                this.prevColumn = prev;
-                rowIdx--;
-                throw e;
+                checkOpen();
+                flushRows(false, true);
+            } finally {
+                appenderRefLock.unlock();
             }
         }
 
@@ -241,6 +243,15 @@ public class DuckDBAppender implements AutoCloseable {
         return this;
     }
 
+    /**
+     * Writes the appended rows to the table. The rows are also written when there are many of them, and when the
+     * appender is closed.
+     *
+     * <p>The rows that cannot be written, for example the ones that violate a constraint, are discarded with all the
+     * other rows that are not written yet. The appender can be used after that.
+     *
+     * @return the number of rows that are written to the table by this call
+     */
     public long flush() throws SQLException {
         checkOpen();
         if (!readyForANewRowInvariant()) {
@@ -248,45 +259,73 @@ public class DuckDBAppender implements AutoCloseable {
                                           ErrorCode.APPENDER_SEQUENCE);
         }
 
-        if (0 == rowIdx) {
-            return rowIdx;
-        }
-
         appenderRefLock.lock();
         try {
             checkOpen();
-
-            duckdb_data_chunk_set_size(chunkRef, rowIdx);
-
-            int appendState = appenderRef.appendChunk(chunkRef);
-            if (0 != appendState) {
-                byte[] errorUTF8 = appenderRef.error();
-                String error = strFromUTF8(errorUTF8);
-                throw createSQLException(error, null);
-            }
-
-            int flushState = appenderRef.flush();
-            if (0 != flushState) {
-                byte[] errorUTF8 = appenderRef.error();
-                String error = strFromUTF8(errorUTF8);
-                throw createSQLException(error, null);
-            }
-
-            duckdb_data_chunk_reset(chunkRef);
-            try {
-                for (Column col : columns) {
-                    col.reset();
-                }
-            } catch (SQLException e) {
-                throw createAppenderException(e.getMessage(), ErrorCode.APPENDER_CONVERSION, e);
-            }
-
-            long ret = rowIdx;
-            rowIdx = 0;
-            return ret;
+            return flushRows(true, true);
         } finally {
             appenderRefLock.unlock();
         }
+    }
+
+    /**
+     * Moves the completed rows of the chunk to the buffer of the appender, that writes them to the table when it is
+     * forced to or when it is large enough. The rows that are not written are discarded on a failure. It is called
+     * with the lock of the appender held.
+     *
+     * @param withChunk false leaves out the rows of the chunk, that only the thread that appends them can read
+     * @return the number of rows that are written to the table when the write is forced
+     */
+    private long flushRows(boolean force, boolean withChunk) throws SQLException {
+        try {
+            long rows = appenderRef.bufferedRows();
+            if (withChunk && rowIdx > 0) {
+                duckdb_data_chunk_set_size(chunkRef, rowIdx);
+                if (0 != appenderRef.appendChunk(chunkRef, chunkSizeBytes())) {
+                    throw createSQLException(strFromUTF8(appenderRef.error()), null);
+                }
+                rows += rowIdx;
+                resetChunk();
+            }
+            if (!force || 0 == rows) {
+                return 0;
+            }
+            if (0 != appenderRef.flush()) {
+                throw createSQLException(strFromUTF8(appenderRef.error()), null);
+            }
+            return rows;
+        } catch (SQLException e) {
+            // a part of the rows cannot be kept, and the same rows are not written by a retry
+            appenderRef.clear();
+            try {
+                resetChunk();
+            } catch (SQLException ignored) {
+                // the failure of the flush is reported
+            }
+            throw e;
+        }
+    }
+
+    private void resetChunk() throws SQLException {
+        rowIdx = 0;
+        chunkVarlenBytes = 0;
+        duckdb_data_chunk_reset(chunkRef);
+        try {
+            for (Column col : columns) {
+                col.reset();
+            }
+        } catch (SQLException e) {
+            throw createAppenderException(e.getMessage(), ErrorCode.APPENDER_CONVERSION, e);
+        }
+    }
+
+    // The estimated size of the completed rows of the chunk
+    private long chunkSizeBytes() {
+        long size = chunkVarlenBytes;
+        for (Column col : columns) {
+            size += col.sizeBytes(rowIdx);
+        }
+        return size;
     }
 
     @Override
@@ -299,18 +338,19 @@ public class DuckDBAppender implements AutoCloseable {
             if (isClosed()) {
                 return;
             }
-            if (rowIdx > 0) {
-                try {
-                    flush();
-                } catch (SQLException e) {
-                    // suppress
-                }
+            // The completed rows are written, a row that is not completed is discarded. The failure is reported
+            // when the appender is closed. Another thread, that closes the appender of the thread that appends,
+            // writes only the buffered rows.
+            SQLException flushError = null;
+            try {
+                flushRows(true, 0 == ownerThreadId || ownerThreadId == currentThread().getId());
+            } catch (SQLException e) {
+                flushError = e;
             }
             for (Column col : columns) {
                 col.destroy();
             }
             duckdb_destroy_data_chunk(chunkRef);
-            appenderRef.close();
             appenderRef.destroy();
 
             // Untrack the appender from parent connection,
@@ -326,6 +366,10 @@ public class DuckDBAppender implements AutoCloseable {
             }
 
             appenderRef = null;
+
+            if (null != flushError) {
+                throw flushError;
+            }
         } finally {
             appenderRefLock.unlock();
         }
@@ -1381,6 +1425,7 @@ public class DuckDBAppender implements AutoCloseable {
             try {
                 checkOpen();
                 duckdb_vector_assign_string_element_len(col.vectorRef, vectorIdx, bytes);
+                chunkVarlenBytes += bytes.length;
             } finally {
                 appenderRefLock.unlock();
             }
@@ -2574,6 +2619,25 @@ public class DuckDBAppender implements AutoCloseable {
                 return 1;
             }
             return parent.arraySize;
+        }
+
+        // The estimated size of the entries of the vector, without the strings and blobs that are not inlined
+        long sizeBytes(long count) {
+            long size = count * widthBytes();
+            switch (colType) {
+            case DUCKDB_TYPE_LIST:
+            case DUCKDB_TYPE_MAP:
+                return size + children.get(0).sizeBytes(duckdb_list_vector_get_size(vectorRef));
+            case DUCKDB_TYPE_ARRAY: {
+                Column child = children.get(0);
+                return size + child.sizeBytes(count * child.arraySize);
+            }
+            default:
+                for (Column child : children) {
+                    size += child.sizeBytes(count);
+                }
+                return size;
+            }
         }
 
         long maxElementsCount() {

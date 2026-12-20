@@ -175,6 +175,24 @@ public final class DuckDBConnection implements java.sql.Connection {
         }
     }
 
+    /**
+     * Starts a transaction when the connection is not in the auto-commit mode and has no running transaction, the
+     * same as a statement does it before it is executed. It is called by an appender before it writes the rows: the
+     * connection is not locked here, a connection that is being closed waits for the lock of the appender.
+     */
+    void startTransactionIfNeeded() throws SQLException {
+        if (autoCommit || transactionRunning) {
+            return;
+        }
+        transactionRunning = true;
+        try {
+            DuckDBCore.executeSql(this, "BEGIN TRANSACTION");
+        } catch (SQLException e) {
+            transactionRunning = false;
+            throw e;
+        }
+    }
+
     public void commit() throws SQLException {
         try (Statement s = createStatement()) {
             s.execute("COMMIT");
@@ -197,6 +215,7 @@ public final class DuckDBConnection implements java.sql.Connection {
         // the disconnect, and after releasing connRefLock so the monitor's own
         // native disconnect does not block the caller under our lock.
         boolean notifyMonitor = false;
+        SQLException appenderError = null;
         connRefLock.lock();
         try {
             if (isClosed()) {
@@ -236,7 +255,16 @@ public final class DuckDBConnection implements java.sql.Connection {
             List<DuckDBAppender> appList = new ArrayList<>(appenders);
             Collections.reverse(appList);
             for (DuckDBAppender app : appList) {
-                app.close();
+                try {
+                    app.close();
+                } catch (SQLException e) {
+                    // the rows of the appender cannot be written, it is reported when the connection is closed
+                    if (null == appenderError) {
+                        appenderError = e;
+                    } else {
+                        appenderError.addSuppressed(e);
+                    }
+                }
             }
             appenders.clear();
 
@@ -259,6 +287,9 @@ public final class DuckDBConnection implements java.sql.Connection {
                 // The connection is already disconnected at this point; a failure
                 // in the monitor teardown must not propagate to close() callers.
             }
+        }
+        if (null != appenderError) {
+            throw appenderError;
         }
     }
 
