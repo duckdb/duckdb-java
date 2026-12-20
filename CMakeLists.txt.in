@@ -222,6 +222,29 @@ elseif(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     -Wl,-exported_symbols_list,${CMAKE_CURRENT_LIST_DIR}/duckdb_java.exp)
 endif()
 
+# GCC 14 on aarch64 miscompiles the loops that compare two vectors of 128-bit integers (hugeint_t: HUGEINT, UUID
+# and DECIMAL with a width of 19+) when the loop vectorizer of -O3 is on: the results of such comparisons are wrong
+# when they are kept as values. GCC 13 and GCC 15+ are not affected. Linux aarch64 release builds use GCC 14, see
+# duckdb-java issue 1042. The loop vectorizer is switched off only for the files that have such loops.
+set(DUCKDB_NO_LOOP_VECTORIZE_GCC14_ARM_FILES
+  src/duckdb/src/common/vector_operations/comparison_operators.cpp)
+
+foreach(NO_LOOP_VECTORIZE_FILE ${DUCKDB_NO_LOOP_VECTORIZE_GCC14_ARM_FILES})
+  # Vendoring can move a file into a unity build file, the option is silently not applied then
+  if(NOT NO_LOOP_VECTORIZE_FILE IN_LIST DUCKDB_SRC_FILES)
+    message(FATAL_ERROR "${NO_LOOP_VECTORIZE_FILE} is not in the list of DuckDB sources, "
+                        "update DUCKDB_NO_LOOP_VECTORIZE_GCC14_ARM_FILES")
+  endif()
+endforeach()
+
+if(IS_ARM AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+   AND NOT CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14 AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 15)
+  message(STATUS "GCC ${CMAKE_CXX_COMPILER_VERSION} on aarch64: the loop vectorizer is switched off for "
+                 "${DUCKDB_NO_LOOP_VECTORIZE_GCC14_ARM_FILES}")
+  set_source_files_properties(${DUCKDB_NO_LOOP_VECTORIZE_GCC14_ARM_FILES} PROPERTIES
+    COMPILE_OPTIONS -fno-tree-loop-vectorize)
+endif()
+
 if(${ENABLE_ADDRESS_SANITIZER})
   message(STATUS "Address Sanitizer is enabled, run with LD_PRELOAD=\"/path/to/libasan.so.8 /path/to/libstdc++.so.6\"")
   target_compile_options(duckdb_java PRIVATE
