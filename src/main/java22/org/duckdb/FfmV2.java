@@ -919,7 +919,7 @@ final class FfmV2 {
     }
 
     /** The initializer of the instance that is being opened by the current thread. */
-    private static final ThreadLocal<DuckDBBindings.InstanceInit> INSTANCE_INIT = new ThreadLocal<>();
+    private static final ThreadLocal<DuckDBInstanceInit> INSTANCE_INIT = new ThreadLocal<>();
 
     private static final MemorySegment INSTANCE_INIT_STUB = initStub();
 
@@ -937,7 +937,7 @@ final class FfmV2 {
     // The callback of the C API: the instance is borrowed, err is a slot of the error info that is set on failure
     @SuppressWarnings("unused")
     private static void instanceInit(MemorySegment instance, MemorySegment userData, MemorySegment err) {
-        DuckDBBindings.InstanceInit init = INSTANCE_INIT.get();
+        DuckDBInstanceInit init = INSTANCE_INIT.get();
         try {
             init.init(Ffm.handle(instance));
         } catch (Throwable t) {
@@ -947,8 +947,7 @@ final class FfmV2 {
     }
 
     static ByteBuffer duckdb_v2_instance_open_shared(ByteBuffer environment, byte[] path, byte[][] names,
-                                                     byte[][] values, DuckDBBindings.InstanceInit init)
-        throws SQLException {
+                                                     byte[][] values, DuckDBInstanceInit init) throws SQLException {
         try (Arena a = Arena.ofConfined()) {
             MemorySegment out = Ffm.outPtr(a);
             MemorySegment err = Ffm.outPtr(a);

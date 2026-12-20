@@ -1382,7 +1382,7 @@ static void instance_init_trampoline(duckdb_v2_instance_handle instance, void *u
 /*
  * Class:     org_duckdb_DuckDBBindings
  * Method:    duckdb_v2_instance_open_shared
- * Signature: (Ljava/nio/ByteBuffer;[B[[B[[BLorg/duckdb/DuckDBBindings/InstanceInit;)Ljava/nio/ByteBuffer;
+ * Signature: (Ljava/nio/ByteBuffer;[B[[B[[BLorg/duckdb/DuckDBInstanceInit;)Ljava/nio/ByteBuffer;
  */
 // Opens the shared instance of the path, the initializer is called with the instance when it is created
 JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1instance_1open_1shared(

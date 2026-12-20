@@ -1418,11 +1418,6 @@ public class DuckDBBindings {
 
     // environments, instances and connections
 
-    // the initializer of a new shared instance, called with the instance (that is borrowed for the call)
-    interface InstanceInit {
-        void init(ByteBuffer instance) throws SQLException;
-    }
-
     static ByteBuffer duckdb_v2_environment_create() throws SQLException {
         return FfmV2.duckdb_v2_environment_create();
     }
@@ -1438,7 +1433,7 @@ public class DuckDBBindings {
 
     // opens the shared instance of the path, the initializer (can be null) is called when the instance is created
     static ByteBuffer duckdb_v2_instance_open_shared(ByteBuffer environment, byte[] path, byte[][] names,
-                                                     byte[][] values, InstanceInit init) throws SQLException {
+                                                     byte[][] values, DuckDBInstanceInit init) throws SQLException {
         return FfmV2.duckdb_v2_instance_open_shared(environment, path, names, values, init);
     }
 
