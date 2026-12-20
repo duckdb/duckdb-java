@@ -225,7 +225,8 @@ enum ErrorCode {
     // ------------------------------------------------------------------
     // RESULT VECTORS
     // ------------------------------------------------------------------
-    VECTOR_DECIMAL_INVALID(3200, "DuckDBVector", SQLState.DATA_EXCEPTION, "Invalid DECIMAL value");
+    VECTOR_DECIMAL_INVALID(3200, "DuckDBVector", SQLState.DATA_EXCEPTION, "Invalid DECIMAL value"),
+    VECTOR_BCE_TEXT_INVALID(3201, "DuckDBVector", SQLState.DATA_EXCEPTION, "Invalid BCE DATE or TIMESTAMP text");
 
     private final String origin;
     private final SQLState state;
