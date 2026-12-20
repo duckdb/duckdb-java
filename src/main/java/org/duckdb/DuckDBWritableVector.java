@@ -308,7 +308,7 @@ public final class DuckDBWritableVector {
     }
 
     public void setDate(long row, java.sql.Date value) {
-        setDate(row, value == null ? null : value.toLocalDate());
+        setDate(row, value == null ? null : DuckDBTimestamp.sqlDateToLocalDate(value));
     }
 
     public void setDate(long row, java.util.Date value) {
@@ -351,11 +351,12 @@ public final class DuckDBWritableVector {
             if (rowError != null) {
                 throw new IndexOutOfBoundsException(rowError);
             }
-            data.putLong(checkedByteOffset(row, Long.BYTES), encodeInstant(value.toInstant()));
+            data.putLong(checkedByteOffset(row, Long.BYTES),
+                         encodeInstant(DuckDBTimestamp.sqlTimestampToInstant(value)));
             markValid(row);
             return;
         }
-        setTimestamp(row, value.toLocalDateTime());
+        setTimestamp(row, DuckDBTimestamp.sqlTimestampToLocalDateTime(value));
     }
 
     public void setTimestamp(long row, java.util.Date value) {
