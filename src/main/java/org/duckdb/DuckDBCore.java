@@ -368,6 +368,12 @@ final class DuckDBCore {
     // Internal queries
     // ---------------------------------------------------------------------------------------------------------
 
+    /** Whether the statement is an INSERT, UPDATE, DELETE or MERGE INTO. */
+    static boolean isDataModification(int statementType) {
+        return statementType == STATEMENT_INSERT || statementType == STATEMENT_UPDATE ||
+            statementType == STATEMENT_DELETE || statementType == STATEMENT_MERGE_INTO;
+    }
+
     /** Parses exactly one statement, the statement is owned by the caller. */
     static ByteBuffer parseSingleStatement(ByteBuffer conn, String sql) throws SQLException {
         List<ByteBuffer> statements = parse(conn, sql.getBytes(UTF_8));

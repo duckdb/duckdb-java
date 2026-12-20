@@ -20,12 +20,17 @@ import java.util.Map;
  * {@link #FLUSH_BYTES} large, and on {@link #flush()}. The INSERT runs in the transaction of the connection, that is
  * started for it when the connection is not in the auto-commit mode.
  *
+ * <p>An appender of a query runs the query of the user instead of the INSERT, the query reads the collected rows as
+ * a table. It has no table to take the columns and their default values from.
+ *
  * <p>The default values are not evaluated by the appender. A column that has the default value in all the rows of a
  * chunk is left out of the INSERT, so that the engine fills it. Only when a chunk has both the default and the other
  * values in a column, its default values are evaluated, with one query for the chunk.
  */
 final class DuckDBV2Appender {
-    private static final byte[] BUFFER_NAME = "__duckdb_appender_buffer".getBytes(UTF_8);
+    private static final String BUFFER_NAME = "__duckdb_appender_buffer";
+    // the name of the appended rows in a query, when it is not given (the same as in the appender of DuckDB)
+    private static final String QUERY_BUFFER_NAME = "appended_data";
     private static final long VECTOR_SIZE = duckdb_vector_size();
 
     /** The number of the buffered rows that are written to the table, the same as in the appender of DuckDB. */
@@ -48,6 +53,10 @@ final class DuckDBV2Appender {
     }
 
     private final DuckDBConnection conn;
+    // the query that is run with the buffered rows, null in an appender of a table
+    private final String query;
+    // the name of the buffered rows in the statement
+    private final byte[] bufferName;
     // the name of the table as SQL text
     private final String qualifiedName;
     // the catalog, the schema and the name of the table that the name of the table is resolved to
@@ -79,9 +88,12 @@ final class DuckDBV2Appender {
 
     private String error = "";
 
-    private DuckDBV2Appender(DuckDBConnection conn, String qualifiedName, String[] resolvedName, ByteBuffer[] types,
-                             String[] names, boolean[] hasDefault, int[] tableColumns) {
+    private DuckDBV2Appender(DuckDBConnection conn, String query, String bufferName, String qualifiedName,
+                             String[] resolvedName, ByteBuffer[] types, String[] names, boolean[] hasDefault,
+                             int[] tableColumns) {
         this.conn = conn;
+        this.query = query;
+        this.bufferName = bufferName.getBytes(UTF_8);
         this.qualifiedName = qualifiedName;
         this.resolvedName = resolvedName;
         this.types = types;
@@ -186,8 +198,8 @@ final class DuckDBV2Appender {
             tableColumns[i] = tableColumnList.get(i);
         }
 
-        DuckDBV2Appender appender =
-            new DuckDBV2Appender(conn, qualified, resolvedName, types, names, hasDefault, tableColumns);
+        DuckDBV2Appender appender = new DuckDBV2Appender(conn, null, BUFFER_NAME, qualified, resolvedName, types, names,
+                                                         hasDefault, tableColumns);
         boolean ok = false;
         try {
             appender.collection = duckdb_v2_column_data_collection_create(factory, types);
@@ -198,6 +210,78 @@ final class DuckDBV2Appender {
         } finally {
             if (!ok) {
                 appender.destroy();
+            }
+        }
+    }
+
+    /**
+     * Creates an appender that runs the query with the appended rows. The query is an INSERT, UPDATE, DELETE or MERGE
+     * INTO statement, that reads the rows as a table with the given name and columns.
+     *
+     * @param columnTypes the types of the columns as SQL text
+     * @param tableName the name of the appended rows in the query, "appended_data" when it is null or empty
+     * @param columnNames the names of the columns, "col1", "col2", ... when it is null
+     */
+    static DuckDBV2Appender createForQuery(DuckDBConnection conn, String query, String[] columnTypes, String tableName,
+                                           String[] columnNames) throws SQLException {
+        if (isEmpty(query)) {
+            throw new SQLException("Invalid Input Error: the query of the appender is not specified");
+        }
+        if (columnTypes == null || columnTypes.length == 0) {
+            throw new SQLException("Invalid Input Error: the types of the columns of the appender are not specified");
+        }
+        if (columnNames != null && columnNames.length != columnTypes.length) {
+            throw new SQLException("Invalid Input Error: the appender has " + columnTypes.length +
+                                   " column types and " + columnNames.length + " column names");
+        }
+        String[] names = new String[columnTypes.length];
+        for (int i = 0; i < names.length; i++) {
+            if (isEmpty(columnTypes[i])) {
+                throw new SQLException("Invalid Input Error: the type of the column " + (i + 1) +
+                                       " of the appender is not specified");
+            }
+            names[i] = columnNames != null ? columnNames[i] : "col" + (i + 1);
+            if (isEmpty(names[i])) {
+                throw new SQLException("Invalid Input Error: the name of the column " + (i + 1) +
+                                       " of the appender is not specified");
+            }
+        }
+
+        ByteBuffer factory = duckdb_v2_connection_get_factory(conn.connRef);
+        ByteBuffer[] types = new ByteBuffer[columnTypes.length];
+        DuckDBV2Appender appender = null;
+        boolean ok = false;
+        try {
+            // the types can be the ones of the catalog, they are looked up on the connection
+            conn.queryGate.acquireUninterruptibly();
+            try {
+                for (int i = 0; i < types.length; i++) {
+                    types[i] = duckdb_v2_factory_create_type_from_text(factory, columnTypes[i].getBytes(UTF_8));
+                }
+            } finally {
+                conn.queryGate.release();
+            }
+            appender = new DuckDBV2Appender(conn, query, isEmpty(tableName) ? QUERY_BUFFER_NAME : tableName, null, null,
+                                            types, names, new boolean[names.length], null);
+            appender.collection = duckdb_v2_column_data_collection_create(factory, types);
+            appender.appendState = duckdb_v2_column_data_collection_append_state_create(appender.collection);
+            // the query is prepared here: its errors are reported when the appender is created
+            conn.queryGate.acquireUninterruptibly();
+            try {
+                Insert insert = appender.insert(appender.bufferedOmitted);
+                insert.prepared = duckdb_v2_prepared_statement_create(conn.connRef, insert.statement, false);
+            } finally {
+                conn.queryGate.release();
+            }
+            ok = true;
+            return appender;
+        } finally {
+            if (!ok) {
+                if (appender != null) {
+                    appender.destroy();
+                } else {
+                    destroyTypes(types);
+                }
             }
         }
     }
@@ -268,6 +352,10 @@ final class DuckDBV2Appender {
      */
     int appendDefaultToChunk(ByteBuffer chunk, long col, long row) {
         try {
+            if (query != null) {
+                throw new SQLException(
+                    "Not implemented Error: the default values are only supported when appending to a table");
+            }
             if (col < 0 || col >= types.length) {
                 throw new SQLException("Invalid Input Error: invalid column index: " + col);
             }
@@ -454,12 +542,8 @@ final class DuckDBV2Appender {
         }
     }
 
-    // The INSERT of the buffered rows without the omitted columns, that are filled by the engine
-    private Insert insert(BitSet omitted) throws SQLException {
-        Insert insert = inserts.get(omitted);
-        if (insert != null) {
-            return insert;
-        }
+    // The SQL of the INSERT of the buffered rows without the omitted columns, that are filled by the engine
+    private String insertSql(BitSet omitted) {
         StringBuilder columns = new StringBuilder();
         for (int i = 0; i < names.length; i++) {
             if (omitted.get(i)) {
@@ -470,15 +554,33 @@ final class DuckDBV2Appender {
             }
             columns.append(quoteIdentifier(names[i]));
         }
-        String sql = "INSERT INTO " + qualifiedName + " (" + columns + ") SELECT " + columns + " FROM " +
-                     new String(BUFFER_NAME, UTF_8);
+        return "INSERT INTO " + qualifiedName + " (" + columns + ") SELECT " + columns + " FROM " + BUFFER_NAME;
+    }
+
+    // The statement that reads the buffered rows: the INSERT into the table or the query of the appender
+    private Insert insert(BitSet omitted) throws SQLException {
+        Insert insert = inserts.get(omitted);
+        if (insert != null) {
+            return insert;
+        }
         byte[][] nameBytes = new byte[names.length][];
         for (int i = 0; i < names.length; i++) {
             nameBytes[i] = names[i].getBytes(UTF_8);
         }
-        ByteBuffer statement = DuckDBCore.parseSingleStatement(conn.connRef, sql);
+        ByteBuffer statement =
+            DuckDBCore.parseSingleStatement(conn.connRef, query != null ? query : insertSql(omitted));
         try {
-            duckdb_v2_statement_add_collection(statement, BUFFER_NAME, collection, nameBytes);
+            if (query != null) {
+                // the engine also binds the rows to a SELECT, that only discards them
+                if (!DuckDBCore.isDataModification(duckdb_v2_sql_statement_get_type(statement))) {
+                    throw new SQLException("Invalid Input Error: the query of the appender must be an INSERT, UPDATE, "
+                                           + "DELETE or MERGE INTO statement");
+                }
+                if (duckdb_v2_sql_statement_get_parameter_count(statement) > 0) {
+                    throw new SQLException("Invalid Input Error: the query of the appender cannot have parameters");
+                }
+            }
+            duckdb_v2_statement_add_collection(statement, bufferName, collection, nameBytes);
         } catch (SQLException e) {
             duckdb_v2_sql_statement_destroy(statement);
             throw e;
