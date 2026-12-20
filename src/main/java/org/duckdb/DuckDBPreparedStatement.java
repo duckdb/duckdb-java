@@ -443,8 +443,9 @@ public class DuckDBPreparedStatement implements PreparedStatement {
         // TIMESTAMP_NS parameters keep the full nanosecond value; every other type keeps the regular conversion.
         if ((x instanceof Timestamp || x instanceof LocalDateTime) &&
             "TIMESTAMP_NS".equals(getParameterMetaData().getParameterTypeName(parameterIndex))) {
-            x = x instanceof Timestamp ? new DuckDBTimestampNS(((Timestamp) x).toLocalDateTime())
-                                       : new DuckDBTimestampNS((LocalDateTime) x);
+            x = x instanceof Timestamp
+                    ? new DuckDBTimestampNS(DuckDBTimestamp.sqlTimestampToLocalDateTime((Timestamp) x))
+                    : new DuckDBTimestampNS((LocalDateTime) x);
         }
         params[parameterIndex - 1] = x;
     }
@@ -1322,10 +1323,7 @@ public class DuckDBPreparedStatement implements PreparedStatement {
             setObject(parameterIndex, x);
             return;
         }
-        Instant instant = Instant.ofEpochMilli(x.getTime());
-        ZoneId zoneId = cal.getTimeZone().toZoneId();
-        ZonedDateTime zdt = ZonedDateTime.ofInstant(instant, zoneId);
-        LocalDate ld = zdt.toLocalDate();
+        LocalDate ld = DuckDBTimestamp.sqlDateToLocalDate(x, cal.getTimeZone());
         setObject(parameterIndex, ld);
     }
 
@@ -1348,12 +1346,7 @@ public class DuckDBPreparedStatement implements PreparedStatement {
             setObject(parameterIndex, x);
             return;
         }
-        // Use the full instant so sub-millisecond precision is preserved; Instant.ofEpochMilli(x.getTime())
-        // would truncate the fractional seconds to milliseconds. Timezone semantics are unchanged.
-        Instant instant = x.toInstant();
-        ZoneId zoneId = cal.getTimeZone().toZoneId();
-        ZonedDateTime zdt = ZonedDateTime.ofInstant(instant, zoneId);
-        LocalDateTime ldt = zdt.toLocalDateTime();
+        LocalDateTime ldt = DuckDBTimestamp.sqlTimestampToLocalDateTime(x, cal.getTimeZone());
         setObject(parameterIndex, ldt);
     }
 

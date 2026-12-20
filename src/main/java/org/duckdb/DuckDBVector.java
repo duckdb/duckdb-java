@@ -2,6 +2,7 @@ package org.duckdb;
 
 import static java.time.temporal.ChronoUnit.*;
 import static org.duckdb.DuckDBTimestamp.*;
+import static org.duckdb.JdbcUtils.createSQLException;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -23,6 +24,8 @@ import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 class DuckDBVector {
     // Constant to construct BigDecimals from hugeint_t
@@ -40,6 +43,10 @@ class DuckDBVector {
                                 .appendLiteral(")")
                                 .toFormatter())
             .toFormatter();
+    // Text of a BCE date or timestamp: "YYYY-MM-DD (BC)[ HH:MM:SS[.f]]" is the form of DuckDB and
+    // "-YYYY-MM-DD[ HH:MM:SS[.f]]" is the form with the year of java.time, that getString returns
+    private static final Pattern BCE_TEXT = Pattern.compile(
+        "(-?)(\\d{1,9})-(\\d{1,2})-(\\d{1,2})( \\(BC\\))?(?: (\\d{1,2}):(\\d{1,2}):(\\d{1,2})(?:\\.(\\d{1,9}))?)?");
 
     private final DuckDBColumnTypeMetaData meta;
     protected final DuckDBColumnType duckdb_type;
@@ -367,6 +374,10 @@ class DuckDBVector {
         if (lazyString == null) {
             return null;
         }
+        LocalDateTime bce = parseBceText(lazyString, false);
+        if (bce != null) {
+            return Date.valueOf(bce.toLocalDate());
+        }
         return Date.valueOf(lazyString);
     }
 
@@ -660,7 +671,51 @@ class DuckDBVector {
         if (lazyString == null) {
             return null;
         }
+        LocalDateTime bce = parseBceText(lazyString, true);
+        if (bce != null) {
+            return Timestamp.valueOf(bce);
+        }
         return Timestamp.valueOf(lazyString);
+    }
+
+    /**
+     * Parses the text of a BCE date or timestamp, {@code Date.valueOf} and {@code Timestamp.valueOf} of the JDK
+     * do not accept it. The time is required in the text of a timestamp and is not allowed in the text of a date,
+     * the same as in the JDK.
+     *
+     * @return the parsed value with the year of java.time (the year 0 is 1 BCE), the time of a date is the
+     *         midnight; {@code null} when the text is not a BCE one
+     */
+    private static LocalDateTime parseBceText(String text, boolean withTime) throws SQLException {
+        String trimmed = text.trim();
+        boolean negativeYear = trimmed.startsWith("-");
+        boolean eraMarker = trimmed.contains("(BC)");
+        if (!negativeYear && !eraMarker) {
+            return null;
+        }
+        Throwable cause = null;
+        Matcher m = BCE_TEXT.matcher(trimmed);
+        // the text of DuckDB has the year of the era, that starts from 1, and has no sign
+        if (m.matches() && negativeYear != eraMarker && (m.group(6) != null) == withTime) {
+            try {
+                int year = Integer.parseInt(m.group(2));
+                if (year > 0) {
+                    LocalDate date = LocalDate.of(negativeYear ? -year : 1 - year, Integer.parseInt(m.group(3)),
+                                                  Integer.parseInt(m.group(4)));
+                    if (!withTime) {
+                        return date.atStartOfDay();
+                    }
+                    String fraction = m.group(9) != null ? m.group(9) : "";
+                    int nanos = Integer.parseInt((fraction + "000000000").substring(0, 9));
+                    return date.atTime(Integer.parseInt(m.group(6)), Integer.parseInt(m.group(7)),
+                                       Integer.parseInt(m.group(8)), nanos);
+                }
+            } catch (DateTimeException e) {
+                cause = e;
+            }
+        }
+        throw createSQLException("Invalid BCE " + (withTime ? "TIMESTAMP" : "DATE") + " text: '" + text + "'",
+                                 ErrorCode.VECTOR_BCE_TEXT_INVALID, cause);
     }
 
     LocalDateTime getLocalDateTime(int idx) throws SQLException {

@@ -273,6 +273,10 @@ public class DuckDBResultSet implements ResultSet {
                 return vec.string_data[chunkIdx - 1];
             }
             default:
+                if (res instanceof Timestamp) {
+                    // Timestamp#toString() does not print the era
+                    return DuckDBTimestamp.sqlTimestampToString((Timestamp) res);
+                }
                 return res.toString();
             }
         }
