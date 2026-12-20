@@ -243,6 +243,14 @@ public class DuckDBResultSet implements ResultSet {
         } else {
             DuckDBColumnType sqlType = meta.column_types[columnIndex - 1];
             switch (sqlType) {
+            case TIME:
+            case TIME_NS:
+            case TIME_WITH_TIME_ZONE:
+                // TIME_NS '23:59:59.999999999' also maps to LocalTime.MAX
+                if (currentChunk[columnIndex - 1].getTimeNanos(chunkIdx - 1) == DuckDBTimestamp.NANOS_PER_DAY) {
+                    return res instanceof OffsetTime ? "24:00:00" + ((OffsetTime) res).getOffset() : "24:00:00";
+                }
+                return res.toString();
             case BLOB:
             case GEOMETRY:
             case LIST:

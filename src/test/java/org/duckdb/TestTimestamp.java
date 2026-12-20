@@ -941,6 +941,29 @@ public class TestTimestamp {
         }
     }
 
+    public static void test_time_end_of_day() throws Exception {
+        String sql = "SELECT TIME '24:00:00', TIME_NS '24:00:00', TIMETZ '24:00:00+05:30', "
+                     + "TIME '23:59:59.999999', TIME_NS '23:59:59.999999999'";
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            assertTrue(rs.next());
+            assertEquals(rs.getObject(1, LocalTime.class), LocalTime.MAX);
+            assertEquals(rs.getObject(2, LocalTime.class), LocalTime.MAX);
+            assertEquals(rs.getObject(3, OffsetTime.class), LocalTime.MAX.atOffset(ZoneOffset.of("+05:30")));
+            assertEquals(rs.getObject(3, LocalTime.class), LocalTime.MAX);
+            for (int i = 1; i <= 3; i++) {
+                assertEquals(rs.getTime(i), Time.valueOf("23:59:59"));
+            }
+            assertEquals(rs.getString(1), "24:00:00");
+            assertEquals(rs.getString(2), "24:00:00");
+            assertEquals(rs.getString(3), "24:00:00+05:30");
+
+            assertEquals(rs.getObject(4), LocalTime.parse("23:59:59.999999"));
+            assertEquals(rs.getObject(5), LocalTime.MAX);
+            assertEquals(rs.getString(5), "23:59:59.999999999");
+        }
+    }
+
     public static void test_time_tz() throws Exception {
         try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement s = conn.createStatement()) {
             s.execute("set timezone = 'UTC'");
@@ -980,6 +1003,7 @@ public class TestTimestamp {
                 try (ResultSet rs = s.executeQuery("SELECT * FROM t")) {
                     assertEquals(rs.getMetaData().getColumnClassName(1), OffsetTime.class.getName());
                     assertTrue(rs.next());
+                    assertEquals(rs.getObject(1, LocalTime.class), LocalTime.of(1, 2, 3));
                     assertEquals(rs.getObject(1, OffsetTime.class),
                                  OffsetTime.of(LocalTime.of(1, 2, 3), ZoneOffset.ofHoursMinutesSeconds(12, 30, 45)));
                     assertEquals(rs.getObject("i", OffsetTime.class),
