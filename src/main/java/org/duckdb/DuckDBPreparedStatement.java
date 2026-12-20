@@ -274,11 +274,15 @@ public class DuckDBPreparedStatement implements PreparedStatement {
             }
         }
 
+        // The results that are not returned to the user as a result set are closed here, without closing the
+        // statement on completion: closeOnCompletion has no effect on the executions that produce no result sets
         if (returnsChangedRows) {
             if (selectResult.next()) {
                 updateResult = selectResult.getLong(1);
             }
-            selectResult.close();
+            selectResult.closeInternal();
+        } else if (returnsNothing) {
+            selectResult.closeInternal();
         } else if (returningGeneratedKeys && returnsResultSet && dmlReturningApplied) {
             materializeGeneratedKeys();
         }
@@ -302,7 +306,7 @@ public class DuckDBPreparedStatement implements PreparedStatement {
             }
             rows.add(row);
         }
-        selectResult.close();
+        selectResult.closeInternal();
         generatedKeysResult = new DuckDBGeneratedKeysResultSet(resultMeta, rows.toArray(new Object[0][]));
         updateResult = rows.size();
     }

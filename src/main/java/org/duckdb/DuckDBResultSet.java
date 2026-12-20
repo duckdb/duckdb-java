@@ -90,19 +90,8 @@ public class DuckDBResultSet implements ResultSet {
     }
 
     public void close() throws SQLException {
-        if (isClosed()) {
+        if (!closeInternal()) {
             return;
-        }
-        resultRefLock.lock();
-        try {
-            if (isClosed()) {
-                return;
-            }
-            DuckDBNative.duckdb_jdbc_free_result(resultRef);
-            // Nullness is used to determine whether we're closed
-            resultRef = null;
-        } finally {
-            resultRefLock.unlock();
         }
 
         // isCloseOnCompletion() throws if already closed, and we can't check for isClosed() because it could change
@@ -110,6 +99,32 @@ public class DuckDBResultSet implements ResultSet {
         if (stmt.closeOnCompletion) {
             stmt.close();
         }
+    }
+
+    /**
+     * Frees the result without closing the statement on completion. It is used by the statement for the results that
+     * are not returned to the user as a result set (an update count, a result of a statement that returns nothing,
+     * the rows of the generated keys): such results are not the result sets of the statement, so closing them must
+     * not trigger closeOnCompletion.
+     *
+     * @return false if the result is closed already
+     */
+    boolean closeInternal() throws SQLException {
+        if (isClosed()) {
+            return false;
+        }
+        resultRefLock.lock();
+        try {
+            if (isClosed()) {
+                return false;
+            }
+            DuckDBNative.duckdb_jdbc_free_result(resultRef);
+            // Nullness is used to determine whether we're closed
+            resultRef = null;
+        } finally {
+            resultRefLock.unlock();
+        }
+        return true;
     }
 
     public boolean isClosed() throws SQLException {
