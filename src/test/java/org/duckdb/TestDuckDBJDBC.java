@@ -2993,6 +2993,54 @@ public class TestDuckDBJDBC {
         DriverManager.getConnection("jdbc:duckdb:;foo=bar;jdbc_ignore_unsupported_options=yes;", config).close();
     }
 
+    public static void test_128_bit_columns_comparison() throws Exception {
+        // Comparisons of two columns of 128-bit integers were miscompiled by GCC 14 on Linux aarch64: the results
+        // were wrong when they were kept as values, in blocks of 16 rows
+        String[] templates = {"%s::HUGEINT * 100000000000000000000",
+                              "(%s::HUGEINT * 100000000000000000000)::DECIMAL(38, 2)",
+                              "('00000000-0000-0000-0000-' || lpad(%s::VARCHAR, 12, '0'))::UUID"};
+        int rows = 3000;
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            for (String template : templates) {
+                stmt.execute("CREATE OR REPLACE TABLE tab1 AS SELECT i::INT AS i, " +
+                             String.format(template, "((i * 7) % 10)") + " AS a, " +
+                             String.format(template, "((i * 3 + i // 7) % 10)") + " AS b FROM range(" + rows +
+                             ") r(i)");
+                long eq = 0;
+                long lt = 0;
+                try (ResultSet rs = stmt.executeQuery(
+                         "SELECT i, a = b, a <> b, a < b, a <= b, a > b, a >= b FROM tab1 ORDER BY i")) {
+                    for (int i = 0; i < rows; i++) {
+                        int a = (i * 7) % 10;
+                        int b = (i * 3 + i / 7) % 10;
+                        String label = template + ", row " + i;
+                        assertTrue(rs.next());
+                        assertEquals(rs.getInt(1), i);
+                        assertEquals(rs.getBoolean(2), a == b, label);
+                        assertEquals(rs.getBoolean(3), a != b, label);
+                        assertEquals(rs.getBoolean(4), a < b, label);
+                        assertEquals(rs.getBoolean(5), a <= b, label);
+                        assertEquals(rs.getBoolean(6), a > b, label);
+                        assertEquals(rs.getBoolean(7), a >= b, label);
+                        eq += a == b ? 1 : 0;
+                        lt += a < b ? 1 : 0;
+                    }
+                    assertFalse(rs.next());
+                }
+                try (ResultSet rs =
+                         stmt.executeQuery("SELECT sum((a = b)::INT), sum((a < b)::INT), sum((a NOT IN (b))::INT),"
+                                           + " (SELECT count(*) FROM tab1 WHERE a NOT IN (b)) FROM tab1")) {
+                    assertTrue(rs.next());
+                    assertEquals(rs.getLong(1), eq, template);
+                    assertEquals(rs.getLong(2), lt, template);
+                    assertEquals(rs.getLong(3), rows - eq, template);
+                    assertEquals(rs.getLong(4), rows - eq, template);
+                    assertFalse(rs.next());
+                }
+            }
+        }
+    }
+
     public static void test_extension_excel() throws Exception {
         // Check whether the Excel extension can be installed and loaded automatically
         try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
