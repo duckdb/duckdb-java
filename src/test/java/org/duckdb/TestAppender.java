@@ -694,17 +694,28 @@ public class TestAppender {
         }
     }
 
+    private static long countRows(Statement stmt, String table) throws SQLException {
+        try (ResultSet rs = stmt.executeQuery("SELECT count(*) FROM " + table)) {
+            rs.next();
+            return rs.getLong(1);
+        }
+    }
+
     public static void test_appender_basic_auto_flush() throws Exception {
         try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
              Statement stmt = conn.createStatement()) {
 
-            int count = 1 << 12; // two flushes
-            int tail = 16;       // flushed on close
+            int count = (int) DuckDBV2Appender.FLUSH_ROWS; // one flush
+            int tail = (1 << 12) + 16;                     // flushed on close
 
             stmt.execute("CREATE TABLE tab1(col1 INTEGER, col2 VARCHAR)");
             try (DuckDBAppender appender = conn.createAppender(DuckDBConnection.DEFAULT_SCHEMA, "tab1")) {
                 for (int i = 0; i < count + tail; i++) {
                     appender.beginRow().append(Integer.MAX_VALUE - i).append("foo" + i).endRow();
+                    if (i == count - 2) {
+                        // the rows are buffered
+                        assertEquals(countRows(stmt, "tab1"), 0L);
+                    }
                 }
 
                 try (ResultSet rs = stmt.executeQuery("SELECT * FROM tab1 ORDER BY col1 DESC")) {
@@ -717,10 +728,285 @@ public class TestAppender {
                 }
             }
 
-            try (ResultSet rs = stmt.executeQuery("SELECT count(*) FROM tab1")) {
-                rs.next();
-                assertEquals(rs.getInt(1), count + tail);
+            assertEquals(countRows(stmt, "tab1"), (long) (count + tail));
+        }
+    }
+
+    // The buffer of the wide rows is flushed by its size
+    public static void test_appender_auto_flush_size() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+            long vectorSize = DuckDBBindings.duckdb_vector_size();
+            // 5 chunks of the strings are larger than the threshold
+            int strLen = (int) (DuckDBV2Appender.FLUSH_BYTES / (4 * vectorSize));
+            int strCount = (int) (5 * vectorSize) + 16;
+            assertTrue(strCount < DuckDBV2Appender.FLUSH_ROWS);
+            String str = String.join("", nCopies(strLen, "x"));
+
+            stmt.execute("CREATE TABLE tab1(col1 INTEGER, col2 VARCHAR)");
+            try (DuckDBAppender appender = conn.createAppender("tab1")) {
+                for (int i = 0; i < strCount; i++) {
+                    appender.beginRow().append(i).append(str).endRow();
+                }
+                long flushed = countRows(stmt, "tab1");
+                assertTrue(flushed > 0 && flushed <= 5 * vectorSize, "flushed strings: " + flushed);
+                assertEquals(flushed % vectorSize, 0L);
             }
+            try (ResultSet rs = stmt.executeQuery("SELECT count(*), sum(col1), sum(length(col2)) FROM tab1")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getLong(1), (long) strCount);
+                assertEquals(rs.getLong(2), (long) strCount * (strCount - 1) / 2);
+                assertEquals(rs.getLong(3), (long) strCount * strLen);
+            }
+
+            // 3 chunks of the lists are larger than the threshold
+            int[] list = new int[(int) (DuckDBV2Appender.FLUSH_BYTES / (2 * vectorSize * Integer.BYTES))];
+            int listCount = (int) (3 * vectorSize) + 16;
+            for (int i = 0; i < list.length; i++) {
+                list[i] = i;
+            }
+
+            stmt.execute("CREATE TABLE tab2(col1 INTEGER, col2 INTEGER[])");
+            try (DuckDBAppender appender = conn.createAppender("tab2")) {
+                for (int i = 0; i < listCount; i++) {
+                    appender.beginRow().append(i).append(list).endRow();
+                }
+                long flushed = countRows(stmt, "tab2");
+                assertTrue(flushed > 0 && flushed <= 3 * vectorSize, "flushed lists: " + flushed);
+                assertEquals(flushed % vectorSize, 0L);
+            }
+            try (ResultSet rs =
+                     stmt.executeQuery("SELECT count(*), sum(col1), sum(len(col2)), sum(col2[-1]) FROM tab2")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getLong(1), (long) listCount);
+                assertEquals(rs.getLong(2), (long) listCount * (listCount - 1) / 2);
+                assertEquals(rs.getLong(3), (long) listCount * list.length);
+                assertEquals(rs.getLong(4), (long) listCount * (list.length - 1));
+            }
+        }
+    }
+
+    // The flush writes the rows of the buffer and the rows of the chunk
+    public static void test_appender_flush_buffered_rows() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE tab1(col1 INTEGER)");
+            try (DuckDBAppender appender = conn.createAppender("tab1")) {
+                assertEquals(appender.flush(), 0L);
+                for (int i = 0; i < 5000; i++) {
+                    appender.beginRow().append(i).endRow();
+                }
+                assertEquals(countRows(stmt, "tab1"), 0L);
+                assertEquals(appender.flush(), 5000L);
+                assertEquals(countRows(stmt, "tab1"), 5000L);
+                assertEquals(appender.flush(), 0L);
+                appender.beginRow().append(5000).endRow();
+                assertEquals(appender.flush(), 1L);
+            }
+            assertEquals(countRows(stmt, "tab1"), 5001L);
+        }
+    }
+
+    public static void test_appender_close_reports_failure() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE tab1(col1 INTEGER PRIMARY KEY)");
+            for (int count : new int[] {10, 5000}) {
+                DuckDBAppender appender = conn.createAppender("tab1");
+                for (int i = 0; i < count; i++) {
+                    appender.beginRow().append(i / 2).endRow();
+                }
+                String message = assertThrows(appender::close, SQLException.class);
+                assertTrue(message.contains("Constraint Error"), message);
+                assertTrue(appender.isClosed());
+                // the appender is closed once
+                appender.close();
+                assertEquals(countRows(stmt, "tab1"), 0L);
+            }
+            // the failure is reported by try-with-resources
+            assertThrows(() -> {
+                try (DuckDBAppender appender = conn.createAppender("tab1")) {
+                    appender.beginRow().append(1).endRow().beginRow().append(1).endRow();
+                }
+            }, SQLException.class);
+            assertEquals(countRows(stmt, "tab1"), 0L);
+        }
+    }
+
+    // The rows that cannot be written are discarded, the appender can be used after that
+    public static void test_appender_failed_flush_discards_rows() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE tab1(col1 INTEGER PRIMARY KEY)");
+            try (DuckDBAppender appender = conn.createAppender("tab1")) {
+                // the rows of the buffer and of the chunk
+                for (int i = 0; i < 5000; i++) {
+                    appender.beginRow().append(i == 4999 ? 0 : i).endRow();
+                }
+                String message = assertThrows(appender::flush, SQLException.class);
+                assertTrue(message.contains("Constraint Error"), message);
+                assertEquals(appender.flush(), 0L);
+                assertEquals(countRows(stmt, "tab1"), 0L);
+
+                appender.beginRow().append(41).endRow().beginRow().append(42).endRow();
+                assertEquals(appender.flush(), 2L);
+                appender.beginRow().append(43).endRow();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT count(*), min(col1), max(col1) FROM tab1")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getLong(1), 3L);
+                assertEquals(rs.getInt(2), 41);
+                assertEquals(rs.getInt(3), 43);
+            }
+        }
+    }
+
+    public static void test_appender_failed_auto_flush_discards_rows() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+            int count = (int) DuckDBV2Appender.FLUSH_ROWS;
+            stmt.execute("CREATE TABLE tab1(col1 INTEGER PRIMARY KEY)");
+            try (DuckDBAppender appender = conn.createAppender("tab1")) {
+                for (int i = 0; i < count - 1; i++) {
+                    appender.beginRow().append(i == 5 ? 4 : i).endRow();
+                }
+                // the last row of the buffer is appended, the failure of the flush is reported
+                appender.beginRow().append(count - 1);
+                String message = assertThrows(appender::endRow, SQLException.class);
+                assertTrue(message.contains("Constraint Error"), message);
+                assertEquals(countRows(stmt, "tab1"), 0L);
+
+                // the appender is ready for a new row
+                for (int i = 0; i < 5000; i++) {
+                    appender.beginRow().append(count + i).endRow();
+                }
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT count(*), min(col1), max(col1) FROM tab1")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getLong(1), 5000L);
+                assertEquals(rs.getInt(2), count);
+                assertEquals(rs.getInt(3), count + 4999);
+            }
+        }
+    }
+
+    // The completed rows are written when the appender is closed, the row that is not completed is discarded
+    public static void test_appender_close_incomplete_row() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE tab1(col1 INTEGER[], col2 VARCHAR, col3 INTEGER)");
+            for (int count : new int[] {2, 5000}) {
+                stmt.execute("TRUNCATE tab1");
+                try (DuckDBAppender appender = conn.createAppender("tab1")) {
+                    for (int i = 0; i < count; i++) {
+                        appender.beginRow().append(new int[] {i, i + 1}).append("foo" + i).append(i).endRow();
+                    }
+                    appender.beginRow().append(new int[] {-1, -2, -3}).append("a string that is not inlined");
+                }
+                try (ResultSet rs = stmt.executeQuery("SELECT count(*), sum(col1[1]), sum(col1[2]), sum(len(col1)), "
+                                                      + "count(*) FILTER (col2 = 'foo' || col3) FROM tab1")) {
+                    assertTrue(rs.next());
+                    assertEquals(rs.getLong(1), (long) count);
+                    assertEquals(rs.getLong(2), (long) count * (count - 1) / 2);
+                    assertEquals(rs.getLong(3), (long) count * (count + 1) / 2);
+                    assertEquals(rs.getLong(4), 2L * count);
+                    assertEquals(rs.getLong(5), (long) count);
+                }
+            }
+        }
+    }
+
+    // Another thread, that closes the appender, writes the rows that are buffered
+    public static void test_appender_close_from_another_thread() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+            long vectorSize = DuckDBBindings.duckdb_vector_size();
+            stmt.execute("CREATE TABLE tab1(col1 INTEGER)");
+            DuckDBAppender appender = conn.createAppender("tab1");
+            for (int i = 0; i < 2 * vectorSize; i++) {
+                appender.beginRow().append(i).endRow();
+            }
+            AtomicBoolean closed = new AtomicBoolean(false);
+            Thread th = new Thread(() -> {
+                try {
+                    appender.close();
+                    closed.set(true);
+                } catch (SQLException e) {
+                    e.printStackTrace();
+                }
+            });
+            th.start();
+            th.join();
+            assertTrue(closed.get());
+            assertTrue(appender.isClosed());
+            assertEquals(countRows(stmt, "tab1"), 2 * vectorSize);
+        }
+    }
+
+    // The rows are written in the transaction of the connection, that is started by the appender
+    public static void test_appender_transaction() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             DuckDBConnection other = conn.duplicate(); Statement stmt = conn.createStatement();
+             Statement otherStmt = other.createStatement()) {
+            stmt.execute("CREATE TABLE tab1(col1 INTEGER)");
+            conn.setAutoCommit(false);
+
+            // no statement is executed before the appender is used
+            try (DuckDBAppender appender = conn.createAppender("tab1")) {
+                for (int i = 0; i < 5000; i++) {
+                    appender.beginRow().append(i).endRow();
+                }
+                assertEquals(appender.flush(), 5000L);
+                assertEquals(countRows(stmt, "tab1"), 5000L);
+                assertEquals(countRows(otherStmt, "tab1"), 0L);
+                conn.rollback();
+                assertEquals(countRows(stmt, "tab1"), 0L);
+                conn.rollback();
+
+                // the flush of the buffer
+                for (int i = 0; i < DuckDBV2Appender.FLUSH_ROWS; i++) {
+                    appender.beginRow().append(i).endRow();
+                }
+                assertEquals(countRows(otherStmt, "tab1"), 0L);
+                assertEquals(countRows(stmt, "tab1"), DuckDBV2Appender.FLUSH_ROWS);
+                conn.rollback();
+                assertEquals(countRows(stmt, "tab1"), 0L);
+                conn.rollback();
+
+                // the flush on close
+                for (int i = 0; i < 10; i++) {
+                    appender.beginRow().append(i).endRow();
+                }
+            }
+            assertEquals(countRows(otherStmt, "tab1"), 0L);
+            conn.commit();
+            assertEquals(countRows(otherStmt, "tab1"), 10L);
+
+            // every flush is committed in the auto-commit mode
+            conn.setAutoCommit(true);
+            try (DuckDBAppender appender = conn.createAppender("tab1")) {
+                appender.beginRow().append(10).endRow();
+                assertEquals(appender.flush(), 1L);
+                assertEquals(countRows(otherStmt, "tab1"), 11L);
+            }
+        }
+    }
+
+    // The rows of the transaction, that is not committed, are not written when the connection is closed
+    public static void test_appender_transaction_not_committed() throws Exception {
+        try (DuckDBConnection other = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement otherStmt = other.createStatement()) {
+            otherStmt.execute("CREATE TABLE tab1(col1 INTEGER)");
+            try (DuckDBConnection conn = other.duplicate()) {
+                conn.setAutoCommit(false);
+                DuckDBAppender appender = conn.createAppender("tab1");
+                for (int i = 0; i < 5000; i++) {
+                    appender.beginRow().append(i).endRow();
+                }
+                appender.flush();
+                appender.beginRow().append(5000).endRow();
+            }
+            assertEquals(countRows(otherStmt, "tab1"), 0L);
         }
     }
 

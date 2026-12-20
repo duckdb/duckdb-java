@@ -117,6 +117,21 @@ public class TestClosure {
         assertTrue(appender.isClosed());
     }
 
+    // The rows of an appender, that cannot be written, are reported when the connection is closed
+    public static void test_appender_failure_on_conn_close() throws Exception {
+        DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+        try (Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE tab1(col1 INT PRIMARY KEY)");
+        }
+        DuckDBAppender appender = conn.createAppender("tab1");
+        appender.beginRow().append(42).endRow().beginRow().append(42).endRow();
+        String message = assertThrows(conn::close, SQLException.class);
+        assertTrue(message.contains("Constraint Error"), message);
+        assertTrue(appender.isClosed());
+        assertTrue(conn.isClosed());
+        conn.close();
+    }
+
     public static void test_results_auto_closed_on_conn_close() throws Exception {
         Connection conn = DriverManager.getConnection(JDBC_URL);
         Statement stmt = conn.createStatement();

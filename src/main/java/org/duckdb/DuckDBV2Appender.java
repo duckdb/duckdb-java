@@ -16,6 +16,10 @@ import java.util.Map;
  * column data collection, that is read by a prepared {@code INSERT INTO table SELECT * FROM <collection>}. The chunks
  * have the columns of the table that are not generated.
  *
+ * <p>The collected rows are written to the table when there are {@link #FLUSH_ROWS} of them, when they are
+ * {@link #FLUSH_BYTES} large, and on {@link #flush()}. The INSERT runs in the transaction of the connection, that is
+ * started for it when the connection is not in the auto-commit mode.
+ *
  * <p>The default values are not evaluated by the appender. A column that has the default value in all the rows of a
  * chunk is left out of the INSERT, so that the engine fills it. Only when a chunk has both the default and the other
  * values in a column, its default values are evaluated, with one query for the chunk.
@@ -23,6 +27,14 @@ import java.util.Map;
 final class DuckDBV2Appender {
     private static final byte[] BUFFER_NAME = "__duckdb_appender_buffer".getBytes(UTF_8);
     private static final long VECTOR_SIZE = duckdb_vector_size();
+
+    /** The number of the buffered rows that are written to the table, the same as in the appender of DuckDB. */
+    static final long FLUSH_ROWS = VECTOR_SIZE * 100;
+    /**
+     * The size of the buffered rows that are written to the table: the buffer of the wide rows does not grow to
+     * {@link #FLUSH_ROWS}. The INSERT of the rows of this size takes much longer than the fixed costs of a statement.
+     */
+    static final long FLUSH_BYTES = 64L << 20;
 
     /** The INSERT of the buffered rows, without the columns that are filled with their default values. */
     private static final class Insert {
@@ -48,6 +60,8 @@ final class DuckDBV2Appender {
     private final int[] tableColumns;
     private ByteBuffer collection;
     private ByteBuffer appendState;
+    // the estimated size of the buffered rows
+    private long bufferedBytes = 0;
     // the INSERT statements by the columns that are left out of them
     private final Map<BitSet, Insert> inserts = new HashMap<>();
     // the columns that are left out of the INSERT of the buffered rows
@@ -388,18 +402,32 @@ final class DuckDBV2Appender {
     // Appending
     // ---------------------------------------------------------------------------------------------------------
 
-    /** Appends the chunk (that is borrowed for the call) to the buffer, returns 0 on success. */
-    int appendChunk(ByteBuffer chunk) {
+    /** The number of the rows that are buffered and are not written to the table. */
+    long bufferedRows() throws SQLException {
+        return duckdb_v2_column_data_collection_row_count(collection);
+    }
+
+    /**
+     * Appends the chunk (that is borrowed for the call) to the buffer, returns 0 on success. The buffered rows are
+     * written to the table when the buffer is large enough.
+     *
+     * @param sizeBytes the estimated size of the rows of the chunk
+     */
+    int appendChunk(ByteBuffer chunk, long sizeBytes) {
         try {
             BitSet omitted = resolveDefaults(chunk);
             if (!omitted.equals(bufferedOmitted)) {
                 // the buffered rows are inserted with other columns
-                if (duckdb_v2_column_data_collection_row_count(collection) > 0) {
+                if (bufferedRows() > 0) {
                     flushBuffer();
                 }
                 bufferedOmitted = omitted;
             }
             duckdb_v2_column_data_collection_append(collection, appendState, chunk);
+            bufferedBytes += sizeBytes;
+            if (bufferedBytes >= FLUSH_BYTES || bufferedRows() >= FLUSH_ROWS) {
+                flushBuffer();
+            }
             return 0;
         } catch (SQLException e) {
             return fail(e);
@@ -407,11 +435,23 @@ final class DuckDBV2Appender {
     }
 
     private void resetBuffer() throws SQLException {
+        bufferedBytes = 0;
         // the append state references the segments that are released by the clear
         duckdb_v2_column_data_collection_append_state_destroy(appendState);
         appendState = null;
         duckdb_v2_column_data_collection_clear(collection);
         appendState = duckdb_v2_column_data_collection_append_state_create(collection);
+    }
+
+    /** Drops the buffered rows, they are not written to the table. Returns 0 on success. */
+    int clear() {
+        clearDefaultRows();
+        try {
+            resetBuffer();
+            return 0;
+        } catch (SQLException e) {
+            return fail(e);
+        }
     }
 
     // The INSERT of the buffered rows without the omitted columns, that are filled by the engine
@@ -451,6 +491,8 @@ final class DuckDBV2Appender {
     // Appends the buffered rows to the table, the rows are dropped when they cannot be appended
     private void flushBuffer() throws SQLException {
         try {
+            // the rows are appended in the transaction of the connection
+            conn.startTransactionIfNeeded();
             conn.queryGate.acquireUninterruptibly();
             try {
                 Insert insert = insert(bufferedOmitted);
@@ -482,7 +524,7 @@ final class DuckDBV2Appender {
     /** Appends the buffered rows to the table, returns 0 on success. */
     int flush() {
         try {
-            if (duckdb_v2_column_data_collection_row_count(collection) == 0) {
+            if (bufferedRows() == 0) {
                 return 0;
             }
             flushBuffer();

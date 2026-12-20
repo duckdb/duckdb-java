@@ -589,7 +589,7 @@ public class TestBindings {
             assertEquals(appender.appendDefaultToChunk(chunk, 1, 2), 0);
 
             duckdb_data_chunk_set_size(chunk, 3);
-            assertEquals(appender.appendChunk(chunk), 0);
+            assertEquals(appender.appendChunk(chunk, 0), 0);
             assertEquals(appender.flush(), 0);
             assertEquals(appender.error().length, 0);
 
