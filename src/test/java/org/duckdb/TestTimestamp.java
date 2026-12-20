@@ -354,6 +354,18 @@ public class TestTimestamp {
         }
     }
 
+    public static void test_localdate_historical_dates() throws Exception {
+        String sql = "SELECT DATE '0001-01-01 (BC)', DATE '1582-10-10' AS reform_date, NULL::DATE";
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            assertTrue(rs.next());
+            assertEquals(rs.getObject(1, LocalDate.class), LocalDate.of(0, 1, 1));
+            assertEquals(rs.getObject("reform_date", LocalDate.class), LocalDate.of(1582, 10, 10));
+            assertNull(rs.getObject(3, LocalDate.class));
+            assertTrue(rs.wasNull());
+        }
+    }
+
     // Longer, resource intensive test - might be commented out for a quick test run
     public static void test_lots_of_timestamps() throws Exception {
         try (Connection conn = DriverManager.getConnection(JDBC_URL)) {
