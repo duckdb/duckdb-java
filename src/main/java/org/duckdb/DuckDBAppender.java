@@ -88,6 +88,8 @@ public class DuckDBAppender implements AutoCloseable {
     private final String catalog;
     private final String schema;
     private final String table;
+    // the query that is run with the appended rows, null when the rows are appended to the table
+    private final String query;
 
     private DuckDBV2Appender appenderRef;
     private final Lock appenderRefLock = new ReentrantLock();
@@ -107,17 +109,33 @@ public class DuckDBAppender implements AutoCloseable {
     private long ownerThreadId = currentThread().getId();
 
     DuckDBAppender(DuckDBConnection conn, String catalog, String schema, String table) throws SQLException {
+        this(conn, catalog, schema, table, null, null, null);
+    }
+
+    // The appender that runs the query with the appended rows, that the query reads as the table
+    DuckDBAppender(DuckDBConnection conn, String query, String[] columnTypes, String table, String[] columnNames)
+        throws SQLException {
+        this(conn, null, null, table, null == query ? "" : query, columnTypes, columnNames);
+    }
+
+    private DuckDBAppender(DuckDBConnection conn, String catalog, String schema, String table, String query,
+                           String[] columnTypes, String[] columnNames) throws SQLException {
         this.conn = conn;
         this.catalog = catalog;
         this.schema = schema;
         this.table = table;
+        this.query = query;
 
         DuckDBV2Appender appenderRef = null;
         ByteBuffer[] colTypes = null;
         ByteBuffer chunkRef = null;
         List<Column> cols = null;
         try {
-            appenderRef = createAppender(conn, catalog, schema, table);
+            if (null == query) {
+                appenderRef = createAppender(conn, catalog, schema, table);
+            } else {
+                appenderRef = createQueryAppender(conn, query, columnTypes, table, columnNames);
+            }
             colTypes = readTableTypes(appenderRef);
             chunkRef = createChunk(colTypes);
             cols = createTopLevelColumns(chunkRef, colTypes);
@@ -244,13 +262,13 @@ public class DuckDBAppender implements AutoCloseable {
     }
 
     /**
-     * Writes the appended rows to the table. The rows are also written when there are many of them, and when the
-     * appender is closed.
+     * Writes the appended rows to the table, an appender of a query executes the query with them. The rows are also
+     * written when there are many of them, and when the appender is closed.
      *
      * <p>The rows that cannot be written, for example the ones that violate a constraint, are discarded with all the
      * other rows that are not written yet. The appender can be used after that.
      *
-     * @return the number of rows that are written to the table by this call
+     * @return the number of the appended rows that are written by this call
      */
     public long flush() throws SQLException {
         checkOpen();
@@ -1035,6 +1053,11 @@ public class DuckDBAppender implements AutoCloseable {
     }
 
     private String createErrMsg(String error) {
+        if (null != query) {
+            return "Appender error"
+                + ", query: '" + query + "'"
+                + ", message: " + (null != error ? error : "N/A");
+        }
         return "Appender error"
             + ", catalog: '" + catalog + "'"
             + ", schema: '" + schema + "'"
@@ -2326,6 +2349,18 @@ public class DuckDBAppender implements AutoCloseable {
             } catch (SQLException e) {
                 throw createSQLException("duckdb_appender_create_ext error", ErrorCode.APPENDER_RAW_ERROR);
             }
+        } finally {
+            connRefLock.unlock();
+        }
+    }
+
+    private static DuckDBV2Appender createQueryAppender(DuckDBConnection conn, String query, String[] columnTypes,
+                                                        String table, String[] columnNames) throws SQLException {
+        conn.checkOpen();
+        Lock connRefLock = conn.connRefLock;
+        connRefLock.lock();
+        try {
+            return DuckDBV2Appender.createForQuery(conn, query, columnTypes, table, columnNames);
         } finally {
             connRefLock.unlock();
         }

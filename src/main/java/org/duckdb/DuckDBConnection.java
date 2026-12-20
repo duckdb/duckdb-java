@@ -597,6 +597,48 @@ public final class DuckDBConnection implements java.sql.Connection {
         return appender;
     }
 
+    /**
+     * Creates an appender that executes the query with the appended rows, instead of inserting them into a table.
+     * The query reads the rows from the table {@code appended_data} with the columns {@code col1}, {@code col2}, ...
+     *
+     * @see #createQueryAppender(String, String[], String, String[])
+     */
+    public DuckDBAppender createQueryAppender(String query, String[] columnTypes) throws SQLException {
+        return createQueryAppender(query, columnTypes, null, null);
+    }
+
+    /**
+     * Creates an appender that executes the query with the appended rows, instead of inserting them into a table.
+     * The query is an {@code INSERT}, {@code UPDATE}, {@code DELETE} or {@code MERGE INTO} statement without
+     * parameters, that reads the appended rows as a table:
+     *
+     * <pre>{@code
+     * try (DuckDBAppender appender = conn.createQueryAppender(
+     *          "INSERT INTO tab1 SELECT id, upper(name) FROM rows ON CONFLICT (id) DO UPDATE SET name = excluded.name",
+     *          new String[] {"INTEGER", "VARCHAR"}, "rows", new String[] {"id", "name"})) {
+     *     appender.beginRow().append(42).append("foo").endRow();
+     * }
+     * }</pre>
+     *
+     * <p>The query is executed with the batches of the appended rows: by {@link DuckDBAppender#flush()}, when the
+     * appender is closed, and when many rows are appended. A query, which result depends on the other rows of the
+     * batch, must be used with the explicit flushes. {@link DuckDBAppender#appendDefault()} is not supported.
+     *
+     * @param query the query to execute
+     * @param columnTypes the types of the columns of the appended rows as SQL text, for example {@code INTEGER},
+     *     {@code DECIMAL(18, 3)}, {@code VARCHAR[]} or the name of an {@code ENUM} type
+     * @param tableName the name of the table of the appended rows in the query, {@code appended_data} when it is
+     *     null
+     * @param columnNames the names of the columns of the appended rows in the query, {@code col1}, {@code col2}, ...
+     *     when it is null
+     */
+    public DuckDBAppender createQueryAppender(String query, String[] columnTypes, String tableName,
+                                              String[] columnNames) throws SQLException {
+        DuckDBAppender appender = new DuckDBAppender(this, query, columnTypes, tableName, columnNames);
+        this.appenders.add(appender);
+        return appender;
+    }
+
     private static long getArrowStreamAddress(Object arrow_array_stream) {
         try {
             Class<?> arrow_array_stream_class = Class.forName("org.apache.arrow.c.ArrowArrayStream");
