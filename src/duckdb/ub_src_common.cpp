@@ -36,8 +36,6 @@
 
 #include "src/common/encryption_types.cpp"
 
-#include "src/common/enum_util.cpp"
-
 #include "src/common/error_data.cpp"
 
 #include "src/common/exception.cpp"
