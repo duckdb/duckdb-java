@@ -152,6 +152,32 @@ class DuckDBVector {
         return isType(DuckDBColumnType.TIME_NS) ? value : TimeUnit.MICROSECONDS.toNanos(value);
     }
 
+    /**
+     * The text of a 24:00:00 value of TIME, TIME_NS or TIMETZ, also of the one in a VARIANT. The value is read as
+     * {@link LocalTime#MAX}, that has the text of TIME_NS '23:59:59.999999999'.
+     *
+     * @return {@code null} for all other values
+     */
+    String getEndOfDayString(int idx) {
+        if (isNull(idx)) {
+            return null;
+        }
+        switch (duckdb_type) {
+        case TIME:
+        case TIME_NS:
+            return getTimeNanos(idx) == NANOS_PER_DAY ? "24:00:00" : null;
+        case TIME_WITH_TIME_ZONE:
+            if (getTimeNanos(idx) != NANOS_PER_DAY) {
+                return null;
+            }
+            return "24:00:00" + toOffsetTime(getLongFromConstlen(idx)).getOffset();
+        case VARIANT:
+            return ((DuckDBVector) varlen_data[idx]).getEndOfDayString(0);
+        default:
+            return null;
+        }
+    }
+
     LocalTime getLocalTime(int idx) throws SQLException {
         if (isNull(idx)) {
             return null;
