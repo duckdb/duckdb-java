@@ -144,21 +144,50 @@ class DuckDBVector {
         }
     }
 
+    long getTimeNanos(int idx) {
+        long value = getLongFromConstlen(idx);
+        if (isType(DuckDBColumnType.TIME_WITH_TIME_ZONE)) {
+            return timeTzToNanos(value);
+        }
+        return isType(DuckDBColumnType.TIME_NS) ? value : TimeUnit.MICROSECONDS.toNanos(value);
+    }
+
+    /**
+     * The text of a 24:00:00 value of TIME, TIME_NS or TIMETZ, also of the one in a VARIANT. The value is read as
+     * {@link LocalTime#MAX}, that has the text of TIME_NS '23:59:59.999999999'.
+     *
+     * @return {@code null} for all other values
+     */
+    String getEndOfDayString(int idx) {
+        if (isNull(idx)) {
+            return null;
+        }
+        switch (duckdb_type) {
+        case TIME:
+        case TIME_NS:
+            return getTimeNanos(idx) == NANOS_PER_DAY ? "24:00:00" : null;
+        case TIME_WITH_TIME_ZONE:
+            if (getTimeNanos(idx) != NANOS_PER_DAY) {
+                return null;
+            }
+            return "24:00:00" + toOffsetTime(getLongFromConstlen(idx)).getOffset();
+        case VARIANT:
+            return ((DuckDBVector) varlen_data[idx]).getEndOfDayString(0);
+        default:
+            return null;
+        }
+    }
+
     LocalTime getLocalTime(int idx) throws SQLException {
         if (isNull(idx)) {
             return null;
         }
 
         switch (duckdb_type) {
-        case TIME: {
-            long microseconds = getLongFromConstlen(idx);
-            long nanoseconds = TimeUnit.MICROSECONDS.toNanos(microseconds);
-            return LocalTime.ofNanoOfDay(nanoseconds);
-        }
-        case TIME_NS: {
-            long nanoseconds = getLongFromConstlen(idx);
-            return LocalTime.ofNanoOfDay(nanoseconds);
-        }
+        case TIME:
+        case TIME_NS:
+        case TIME_WITH_TIME_ZONE:
+            return localTimeFromNanos(getTimeNanos(idx));
         case TIMESTAMP:
         case TIMESTAMP_MS:
         case TIMESTAMP_NS:
@@ -424,16 +453,9 @@ class DuckDBVector {
 
         switch (duckdb_type) {
         case TIME:
-        case TIME_NS: {
-            LocalTime lt = getLocalTime(idx);
-            return Time.valueOf(lt);
-        }
-        case TIME_WITH_TIME_ZONE: {
-            long micros = getLongFromConstlen(idx);
-            OffsetTime ot = DuckDBTimestamp.toOffsetTime(micros);
-            LocalTime lt = ot.toLocalTime();
-            return Time.valueOf(lt);
-        }
+        case TIME_NS:
+        case TIME_WITH_TIME_ZONE:
+            return Time.valueOf(getLocalTime(idx));
         case TIMESTAMP:
         case TIMESTAMP_MS:
         case TIMESTAMP_NS:

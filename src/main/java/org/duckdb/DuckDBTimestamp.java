@@ -12,6 +12,7 @@ import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.Locale;
 import java.util.TimeZone;
+import java.util.concurrent.TimeUnit;
 
 public class DuckDBTimestamp {
 
@@ -206,8 +207,26 @@ public class DuckDBTimestamp {
         return ldtAdjusted;
     }
 
+    static final long NANOS_PER_DAY = TimeUnit.DAYS.toNanos(1);
+
+    // The maximum TIME in DuckDB is 24:00:00, one nanosecond past LocalTime.MAX
+    static LocalTime localTimeFromNanos(long nanos) {
+        return nanos == NANOS_PER_DAY ? LocalTime.MAX : LocalTime.ofNanoOfDay(nanos);
+    }
+
+    // The opposite of localTimeFromNanos: LocalTime.MAX is written as 24:00:00, so a 24:00:00 that was read is
+    // written back unchanged. Other values are truncated to microseconds.
+    static long localTimeToMicros(LocalTime time) {
+        return LocalTime.MAX.equals(time) ? TimeUnit.DAYS.toMicros(1)
+                                          : TimeUnit.NANOSECONDS.toMicros(time.toNanoOfDay());
+    }
+
+    static long timeTzToNanos(long timeBits) {
+        return TimeUnit.MICROSECONDS.toNanos(timeBits >> 24); // High 40 bits are micros
+    }
+
     public static OffsetTime toOffsetTime(long timeBits) {
-        long timeMicros = timeBits >> 24;   // High 40 bits are micros
+        LocalTime time = localTimeFromNanos(timeTzToNanos(timeBits));
         long offset = timeBits & 0x0FFFFFF; // Low 24 bits are inverted biased offset in seconds
         long max_offset = 16 * 60 * 60 - 1; // ±15:59:59
         offset = max_offset - offset;
@@ -221,15 +240,10 @@ public class DuckDBTimestamp {
         int hh = (int) offset / 60;
 
         if (hh > 15) {
-            return OffsetTime.of(toLocalTime(timeMicros), ZoneOffset.UTC);
+            return OffsetTime.of(time, ZoneOffset.UTC);
         } else {
-            return OffsetTime.of(toLocalTime(timeMicros),
-                                 ZoneOffset.ofHoursMinutesSeconds(sign * hh, sign * mm, sign * ss));
+            return OffsetTime.of(time, ZoneOffset.ofHoursMinutesSeconds(sign * hh, sign * mm, sign * ss));
         }
-    }
-
-    private static LocalTime toLocalTime(long timeMicros) {
-        return LocalTime.ofNanoOfDay(timeMicros * 1000);
     }
 
     public static long localDateTime2Micros(LocalDateTime localDateTime) {

@@ -241,6 +241,11 @@ public class DuckDBResultSet implements ResultSet {
         if (res == null) {
             return null;
         } else {
+            // 24:00:00 is read as LocalTime.MAX, TIME_NS '23:59:59.999999999' also is
+            String endOfDay = currentChunk[columnIndex - 1].getEndOfDayString(chunkIdx - 1);
+            if (endOfDay != null) {
+                return endOfDay;
+            }
             DuckDBColumnType sqlType = meta.column_types[columnIndex - 1];
             switch (sqlType) {
             case BLOB:
@@ -440,6 +445,16 @@ public class DuckDBResultSet implements ResultSet {
         return getTime(columnIndex, null);
     }
 
+    /**
+     * Reads the value as a {@link LocalTime}, the same as {@code getObject(columnIndex, LocalTime.class)}.
+     *
+     * <p>The value of a TIME WITH TIME ZONE column is returned without its offset, it is not moved to another
+     * offset. The value 24:00:00 of DuckDB is returned as {@link LocalTime#MAX}, and {@link LocalTime#MAX} is
+     * written back as 24:00:00.
+     *
+     * @param columnIndex index of a TIME, TIME_NS, TIME WITH TIME ZONE or timestamp column, starts from 1
+     * @return the time, {@code null} for the SQL NULL
+     */
     public LocalTime getLocalTime(int columnIndex) throws SQLException {
         if (checkAndNull(columnIndex)) {
             return null;
