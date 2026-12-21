@@ -656,6 +656,23 @@ JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1crea
 
 /*
  * Class:     org_duckdb_DuckDBBindings
+ * Method:    duckdb_v2_value_create_interval
+ * Signature: (Ljava/nio/ByteBuffer;IIJ)Ljava/nio/ByteBuffer;
+ */
+JNIEXPORT jobject JNICALL Java_org_duckdb_DuckDBBindings_duckdb_1v2_1value_1create_1interval(JNIEnv *env, jclass,
+                                                                                             jobject factory_buf,
+                                                                                             jint months, jint days,
+                                                                                             jlong micros) {
+	CHECK_BUF_RET(factory, factory_buf, duckdb_v2_factory_handle, "factory", nullptr);
+	duckdb_v2_interval_t in_value {static_cast<int32_t>(months), static_cast<int32_t>(days),
+	                               static_cast<int64_t>(micros)};
+	duckdb_v2_value_handle value = nullptr;
+	CALL_V2(duckdb_v2_value_create_interval(factory, &in_value, &value, ERR_OUT), nullptr);
+	return make_ptr_buf(env, value);
+}
+
+/*
+ * Class:     org_duckdb_DuckDBBindings
  * Method:    duckdb_v2_value_create_decimal
  * Signature: (Ljava/nio/ByteBuffer;JJII)Ljava/nio/ByteBuffer;
  */

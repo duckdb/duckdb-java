@@ -385,6 +385,9 @@ public class DuckDBBindings {
     static native ByteBuffer duckdb_v2_value_create_uuid(ByteBuffer factory, long lower, long upper)
         throws SQLException;
 
+    static native ByteBuffer duckdb_v2_value_create_interval(ByteBuffer factory, int months, int days, long micros)
+        throws SQLException;
+
     static native ByteBuffer duckdb_v2_value_create_decimal(ByteBuffer factory, long lower, long upper, int width,
                                                             int scale) throws SQLException;
 

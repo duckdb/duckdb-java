@@ -504,6 +504,21 @@ final class FfmV2 {
         }
     }
 
+    static ByteBuffer duckdb_v2_value_create_interval(ByteBuffer factory, int months, int days, long micros)
+        throws SQLException {
+        try (Arena a = Arena.ofConfined()) {
+            // duckdb_v2_interval_t: int32 months, int32 days, int64 micros
+            MemorySegment interval = a.allocate(16, 8);
+            interval.set(JAVA_INT, 0, months);
+            interval.set(JAVA_INT, 4, days);
+            interval.set(JAVA_LONG, 8, micros);
+            MemorySegment out = Ffm.outPtr(a);
+            MemorySegment err = Ffm.outPtr(a);
+            Ffm.check(Capi.duckdb_v2_value_create_interval(p(factory, "factory"), interval, out, err), err);
+            return Ffm.handle(out.get(ADDRESS, 0));
+        }
+    }
+
     static ByteBuffer duckdb_v2_value_create_decimal(ByteBuffer factory, long lower, long upper, int width, int scale)
         throws SQLException {
         try (Arena a = Arena.ofConfined()) {

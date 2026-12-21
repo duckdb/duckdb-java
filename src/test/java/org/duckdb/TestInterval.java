@@ -5,11 +5,14 @@ import static org.duckdb.test.Assertions.*;
 
 import java.sql.*;
 import java.time.Duration;
+import java.time.Period;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Random;
+import org.duckdb.user.DuckDBMap;
 
 public class TestInterval {
 
@@ -33,8 +36,8 @@ public class TestInterval {
         assertEquals(new DuckDBInterval(-1, -2, -1000000L).toString(), "-1 month -2 days -00:00:01");
 
         int[] ints = {0, 1, -1, 11, 12, 13, -12, Integer.MIN_VALUE, Integer.MAX_VALUE};
-        long[] longs = {0,          1,      -1, 999999, 1000000, -1000000, 3600000000L, -36000000000L,
-                        Long.MIN_VALUE, Long.MAX_VALUE};
+        long[] longs = {
+            0, 1, -1, 999999, 1000000, -1000000, 3600000000L, -36000000000L, Long.MIN_VALUE, Long.MAX_VALUE};
         List<long[]> values = new ArrayList<>();
         for (int m : ints) {
             for (int d : ints) {
@@ -143,8 +146,8 @@ public class TestInterval {
             assertEquals(struct.toString(), "{i=1 day, n=1}");
             assertEquals(((Map<?, ?>) first(conn, "SELECT MAP {'k': INTERVAL 1 DAY}")).get("k"), day);
             assertEquals(((Map<?, ?>) first(conn, "SELECT MAP {INTERVAL 1 DAY: 1}")).keySet().iterator().next(), day);
-            Object[] fixed = (Object[]) ((Array) first(conn, "SELECT [INTERVAL 1 DAY, INTERVAL 1 DAY]::INTERVAL[2]"))
-                                 .getArray();
+            Object[] fixed =
+                (Object[]) ((Array) first(conn, "SELECT [INTERVAL 1 DAY, INTERVAL 1 DAY]::INTERVAL[2]")).getArray();
             assertEquals(fixed[0], day);
             assertEquals(fixed[1], day);
         }
@@ -178,6 +181,78 @@ public class TestInterval {
                     i++;
                 }
                 assertEquals(i, 10000);
+            }
+        }
+    }
+
+    public static void test_interval_bind() throws Exception {
+        DuckDBInterval[] values = {new DuckDBInterval(14, 3, 14706789000L), new DuckDBInterval(0, 0, 0),
+                                   new DuckDBInterval(Integer.MIN_VALUE, Integer.MIN_VALUE, Long.MIN_VALUE),
+                                   new DuckDBInterval(Integer.MAX_VALUE, Integer.MAX_VALUE, Long.MAX_VALUE)};
+        try (Connection conn = DriverManager.getConnection(JDBC_URL)) {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT ?, typeof(?)")) {
+                for (DuckDBInterval iv : values) {
+                    ps.setObject(1, iv);
+                    ps.setObject(2, iv);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        assertTrue(rs.next());
+                        assertEquals(rs.getObject(1), iv);
+                        assertEquals(rs.getString(2), "INTERVAL");
+                    }
+                }
+            }
+            try (PreparedStatement ps = conn.prepareStatement("SELECT ? = INTERVAL '1 month'")) {
+                ps.setObject(1, new DuckDBInterval(0, 30, 0));
+                try (ResultSet rs = ps.executeQuery()) {
+                    assertTrue(rs.next());
+                    assertTrue(rs.getBoolean(1));
+                }
+            }
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute("CREATE TABLE intervals(i INTERVAL)");
+                try (PreparedStatement ps = conn.prepareStatement("INSERT INTO intervals VALUES (?)")) {
+                    ps.setObject(1, values[0]);
+                    ps.execute();
+                }
+                assertEquals(first(conn, "SELECT i FROM intervals"), values[0]);
+            }
+        }
+    }
+
+    public static void test_interval_bind_nested() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL)) {
+            DuckDBInterval iv = (DuckDBInterval) first(conn, "SELECT INTERVAL '1 year 2 days 00:00:01'");
+            try (PreparedStatement ps = conn.prepareStatement("SELECT ?, ?, ?")) {
+                ps.setObject(1, conn.createArrayOf("INTERVAL", new Object[] {iv, null}));
+                ps.setObject(2, conn.createStruct("STRUCT(i INTERVAL)", new Object[] {iv}));
+                ps.setObject(3, new DuckDBMap<>("MAP(VARCHAR, INTERVAL)", Collections.singletonMap("k", iv)));
+                try (ResultSet rs = ps.executeQuery()) {
+                    assertTrue(rs.next());
+                    Object[] list = (Object[]) rs.getArray(1).getArray();
+                    assertEquals(list[0], iv);
+                    assertNull(list[1]);
+                    assertEquals(((DuckDBStruct) rs.getObject(2)).getMap().get("i"), iv);
+                    assertEquals(((Map<?, ?>) rs.getObject(3)).get("k"), iv);
+                }
+            }
+        }
+    }
+
+    public static void test_interval_bind_unchanged() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL)) {
+            for (Object param : new Object[] {Duration.ofDays(1), Period.ofDays(1)}) {
+                // a failed execution closes the statement, so each value gets its own
+                try (PreparedStatement ps = conn.prepareStatement("SELECT typeof(?)")) {
+                    ps.setObject(1, param);
+                    assertThrows(() -> ps.executeQuery().close(), SQLException.class);
+                }
+            }
+            try (PreparedStatement ps = conn.prepareStatement("SELECT typeof(?)")) {
+                ps.setObject(1, "5 days");
+                try (ResultSet rs = ps.executeQuery()) {
+                    assertTrue(rs.next());
+                    assertEquals(rs.getString(1), "VARCHAR");
+                }
             }
         }
     }
