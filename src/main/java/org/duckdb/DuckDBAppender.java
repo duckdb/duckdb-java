@@ -1485,7 +1485,7 @@ public class DuckDBAppender implements AutoCloseable {
     }
 
     public void putLocalTime(Column col, long vectorIdx, LocalTime value) throws SQLException {
-        long micros = value.toNanoOfDay() / 1000;
+        long micros = DuckDBTimestamp.localTimeToMicros(value);
         putDayMicros(col, vectorIdx, micros);
     }
 
@@ -1499,7 +1499,7 @@ public class DuckDBAppender implements AutoCloseable {
 
     public void putOffsetTime(Column col, long vectorIdx, OffsetTime value) throws SQLException {
         int offset = value.getOffset().getTotalSeconds();
-        long micros = value.toLocalTime().toNanoOfDay() / 1000;
+        long micros = DuckDBTimestamp.localTimeToMicros(value.toLocalTime());
         putDayMicros(col, vectorIdx, micros, offset);
     }
 

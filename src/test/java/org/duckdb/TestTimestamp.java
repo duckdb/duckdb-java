@@ -7,6 +7,7 @@ import static org.duckdb.test.Assertions.assertFalse;
 import java.sql.*;
 import java.time.*;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.GregorianCalendar;
 import java.util.Locale;
 import java.util.TimeZone;
@@ -961,6 +962,144 @@ public class TestTimestamp {
             assertEquals(rs.getObject(4), LocalTime.parse("23:59:59.999999"));
             assertEquals(rs.getObject(5), LocalTime.MAX);
             assertEquals(rs.getString(5), "23:59:59.999999999");
+        }
+    }
+
+    public static void test_time_end_of_day_nested() throws Exception {
+        String sql = "SELECT [TIME '24:00:00', TIME '01:02:03'], [TIME_NS '24:00:00'], "
+                     + "{'a': TIMETZ '24:00:00+01', 'b': TIME '24:00:00'}, "
+                     + "MAP {TIME '24:00:00': TIMETZ '24:00:00-02'}, union_value(t := TIME '24:00:00')";
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            assertTrue(rs.next());
+            Object[] times = (Object[]) rs.getArray(1).getArray();
+            assertEquals(times.length, 2);
+            assertEquals(times[0], LocalTime.MAX);
+            assertEquals(times[1], LocalTime.of(1, 2, 3));
+            Object[] timesNs = (Object[]) rs.getArray(2).getArray();
+            assertEquals(timesNs.length, 1);
+            assertEquals(timesNs[0], LocalTime.MAX);
+            Object[] fields = ((Struct) rs.getObject(3)).getAttributes();
+            assertEquals(fields.length, 2);
+            assertEquals(fields[0], LocalTime.MAX.atOffset(ZoneOffset.ofHours(1)));
+            assertEquals(fields[1], LocalTime.MAX);
+            assertEquals(rs.getObject(4),
+                         Collections.singletonMap(LocalTime.MAX, LocalTime.MAX.atOffset(ZoneOffset.ofHours(-2))));
+            assertEquals(rs.getObject(5), LocalTime.MAX);
+            // the text of the nested values is the one of DuckDB
+            for (int i = 1; i <= 5; i++) {
+                String text = rs.getString(i);
+                assertTrue(text.contains("24:00:00"), text);
+                assertFalse(text.contains("23:59:59"), text);
+            }
+            assertFalse(rs.next());
+        }
+    }
+
+    public static void test_time_end_of_day_variant() throws Exception {
+        String sql = "SELECT TIME '24:00:00'::VARIANT, TIME_NS '24:00:00'::VARIANT, TIMETZ '24:00:00+05:30'::VARIANT, "
+                     + "TIME_NS '23:59:59.999999999'::VARIANT, TIME '12:34:56'::VARIANT, NULL::VARIANT";
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            assertTrue(rs.next());
+            assertEquals(rs.getObject(1), LocalTime.MAX);
+            assertEquals(rs.getString(1), "24:00:00");
+            assertEquals(rs.getObject(2), LocalTime.MAX);
+            assertEquals(rs.getString(2), "24:00:00");
+            assertEquals(rs.getObject(3), LocalTime.MAX.atOffset(ZoneOffset.of("+05:30")));
+            assertEquals(rs.getString(3), "24:00:00+05:30");
+            assertEquals(rs.getObject(4), LocalTime.MAX);
+            assertEquals(rs.getString(4), "23:59:59.999999999");
+            assertEquals(rs.getString(5), "12:34:56");
+            assertNull(rs.getString(6));
+            assertTrue(rs.wasNull());
+            assertFalse(rs.next());
+        }
+    }
+
+    public static void test_time_end_of_day_round_trip() throws Exception {
+        try (DuckDBConnection conn = DriverManager.getConnection(JDBC_URL).unwrap(DuckDBConnection.class);
+             Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE TABLE src AS SELECT TIME '24:00:00' AS t, TIMETZ '24:00:00+05:30' AS tz");
+            stmt.execute("CREATE TABLE dst (id INTEGER, t TIME, tz TIMETZ)");
+            LocalTime time;
+            OffsetTime timeTz;
+            try (ResultSet rs = stmt.executeQuery("SELECT t, tz FROM src")) {
+                assertTrue(rs.next());
+                time = rs.getObject(1, LocalTime.class);
+                timeTz = rs.getObject(2, OffsetTime.class);
+            }
+
+            // the values that were read are written back unchanged
+            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO dst VALUES (1, ?, NULL)")) {
+                ps.setObject(1, time);
+                assertEquals(ps.executeUpdate(), 1);
+            }
+            try (DuckDBAppender appender = conn.createAppender("dst")) {
+                appender.beginRow().append(2).append(time).append(timeTz).endRow();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT dst.t::VARCHAR, dst.tz::VARCHAR, dst.t = src.t, "
+                                                  + "dst.tz = src.tz FROM dst, src ORDER BY id")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getString(1), "24:00:00");
+                assertTrue(rs.getBoolean(3));
+                assertTrue(rs.next());
+                assertEquals(rs.getString(1), "24:00:00");
+                assertEquals(rs.getString(2), "24:00:00+05:30");
+                assertTrue(rs.getBoolean(3));
+                assertTrue(rs.getBoolean(4));
+                assertFalse(rs.next());
+            }
+
+            // a parameter is equal to the value it was read from
+            try (PreparedStatement ps = conn.prepareStatement("SELECT count(*) FROM src WHERE t = ?")) {
+                ps.setObject(1, time);
+                try (ResultSet rs = ps.executeQuery()) {
+                    assertTrue(rs.next());
+                    assertEquals(rs.getLong(1), 1L);
+                }
+            }
+
+            // only LocalTime.MAX is written as 24:00:00, other values are truncated to microseconds
+            LocalTime beforeMax = LocalTime.MAX.minusNanos(1);
+            stmt.execute("DELETE FROM dst");
+            try (PreparedStatement ps = conn.prepareStatement("INSERT INTO dst VALUES (1, ?, NULL)")) {
+                ps.setObject(1, beforeMax);
+                assertEquals(ps.executeUpdate(), 1);
+            }
+            try (DuckDBAppender appender = conn.createAppender("dst")) {
+                appender.beginRow().append(2).append(beforeMax).append(beforeMax.atOffset(ZoneOffset.UTC)).endRow();
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT t, tz FROM dst ORDER BY id")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getObject(1), LocalTime.parse("23:59:59.999999"));
+                assertTrue(rs.next());
+                assertEquals(rs.getObject(1), LocalTime.parse("23:59:59.999999"));
+                assertEquals(rs.getObject(2), OffsetTime.parse("23:59:59.999999Z"));
+                assertFalse(rs.next());
+            }
+        }
+    }
+
+    public static void test_time_tz_get_local_time() throws Exception {
+        String sql = "SELECT TIMETZ '01:02:03.456789+12:30:45' AS i, TIMETZ '24:00:00-08' AS j, NULL::TIMETZ AS k";
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             DuckDBResultSet rs = (DuckDBResultSet) stmt.executeQuery(sql)) {
+            assertTrue(rs.next());
+            // the offset is dropped, the time is not moved to another offset
+            LocalTime expected = LocalTime.of(1, 2, 3, 456789000);
+            assertEquals(rs.getLocalTime(1), expected);
+            assertFalse(rs.wasNull());
+            assertEquals(rs.getLocalTime("i"), expected);
+            assertEquals(rs.getObject(1, LocalTime.class), expected);
+            assertEquals(rs.getObject("i", LocalTime.class), expected);
+            assertEquals(rs.getLocalTime(2), LocalTime.MAX);
+            assertEquals(rs.getObject(2, LocalTime.class), LocalTime.MAX);
+            assertNull(rs.getLocalTime(3));
+            assertTrue(rs.wasNull());
+            assertNull(rs.getObject(3, LocalTime.class));
+            assertTrue(rs.wasNull());
+            assertFalse(rs.next());
         }
     }
 
