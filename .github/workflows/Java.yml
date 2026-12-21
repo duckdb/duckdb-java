@@ -436,6 +436,7 @@ jobs:
     needs: java-linux-amd64
     env:
       GEN: ninja
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
       CC: 'ccache gcc'
       CXX: 'ccache g++'
       CCACHE_DIR: ${{ github.workspace }}/ccache
