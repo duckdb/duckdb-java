@@ -232,11 +232,39 @@ public class DuckDBResultSet implements ResultSet {
         return currentChunk[columnIndex - 1].getLazyString(chunkIdx - 1);
     }
 
+    // the text of DuckDB's cast to VARCHAR, cast once per chunk
+    private String castToString(int columnIndex) throws SQLException {
+        DuckDBVector vec = currentChunk[columnIndex - 1];
+        if (vec.string_data == null) {
+            conn.connRefLock.lock();
+            try {
+                conn.checkOpen();
+                resultRefLock.lock();
+                try {
+                    checkOpen();
+                    if (vec.string_data == null) {
+                        vec.string_data =
+                            DuckDBNative.duckdb_jdbc_cast_result_to_strings(resultRef, conn.connRef, columnIndex - 1);
+                    }
+                } finally {
+                    resultRefLock.unlock();
+                }
+            } finally {
+                conn.connRefLock.unlock();
+            }
+        }
+        return vec.string_data[chunkIdx - 1];
+    }
+
     public String getString(int columnIndex) throws SQLException {
         if (checkAndNull(columnIndex)) {
             return null;
         }
 
+        if (meta.column_types[columnIndex - 1] == DuckDBColumnType.INTERVAL) {
+            // DuckDB's own text, without building a DuckDBInterval that would be thrown away
+            return castToString(columnIndex);
+        }
         Object res = getObject(columnIndex);
         if (res == null) {
             return null;
@@ -255,28 +283,8 @@ public class DuckDBResultSet implements ResultSet {
             case MAP:
             case ARRAY:
             case UNKNOWN:
-            case UNION: {
-                DuckDBVector vec = currentChunk[columnIndex - 1];
-                if (vec.string_data == null) {
-                    conn.connRefLock.lock();
-                    try {
-                        conn.checkOpen();
-                        resultRefLock.lock();
-                        try {
-                            checkOpen();
-                            if (vec.string_data == null) {
-                                vec.string_data = DuckDBNative.duckdb_jdbc_cast_result_to_strings(
-                                    resultRef, conn.connRef, columnIndex - 1);
-                            }
-                        } finally {
-                            resultRefLock.unlock();
-                        }
-                    } finally {
-                        conn.connRefLock.unlock();
-                    }
-                }
-                return vec.string_data[chunkIdx - 1];
-            }
+            case UNION:
+                return castToString(columnIndex);
             default:
                 if (res instanceof Timestamp) {
                     // Timestamp#toString() does not print the era
@@ -1529,6 +1537,13 @@ public class DuckDBResultSet implements ResultSet {
                 return type.cast(getUuid(columnIndex));
             } else {
                 throw createSQLException("Can't convert value to UUID, SQL type: " + sqlType,
+                                         ErrorCode.RESULT_SET_CONVERSION);
+            }
+        } else if (type == DuckDBInterval.class) {
+            if (sqlType == DuckDBColumnType.INTERVAL) {
+                return type.cast(getObject(columnIndex));
+            } else {
+                throw createSQLException("Can't convert value to DuckDBInterval, SQL type: " + sqlType,
                                          ErrorCode.RESULT_SET_CONVERSION);
             }
         } else {

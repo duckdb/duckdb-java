@@ -701,7 +701,8 @@ public class TestDuckDBJDBC {
         assertEquals(rs.getObject("dt"), LocalDate.parse("2019-11-26"));
         assertEquals(rs.getDate("dt"), Date.valueOf("2019-11-26"));
 
-        assertEquals(rs.getObject("iv"), "5 days");
+        assertEquals(rs.getObject("iv"), new DuckDBInterval(0, 5, 0));
+        assertEquals(rs.getString("iv"), "5 days");
 
         assertEquals(rs.getObject("te"), LocalTime.parse("21:11:00"));
         assertEquals(rs.getTime("te"), Time.valueOf("21:11:00"));
@@ -1949,7 +1950,8 @@ public class TestDuckDBJDBC {
         correct_answer_map.put("union", asList("Frank", (short) 5, null));
         correct_answer_map.put("time_tz", asList(OffsetTime.parse("00:00+15:59:59"),
                                                  LocalTime.MAX.atOffset(ZoneOffset.of("-15:59:59")), null));
-        correct_answer_map.put("interval", asList("00:00:00", "83 years 3 months 999 days 00:16:39.999999", null));
+        correct_answer_map.put("interval",
+                               asList(new DuckDBInterval(0, 0, 0), new DuckDBInterval(999, 999, 999999999L), null));
         correct_answer_map.put("timestamp", asList(microsToTimestampNoThrow(-9223372022400000000L),
                                                    microsToTimestampNoThrow(9223372036854775806L), null));
         correct_answer_map.put("date", asList(LocalDate.of(-5877641, 6, 25), LocalDate.of(5881580, 7, 10), null));
