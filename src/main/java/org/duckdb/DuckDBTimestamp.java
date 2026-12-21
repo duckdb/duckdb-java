@@ -214,6 +214,13 @@ public class DuckDBTimestamp {
         return nanos == NANOS_PER_DAY ? LocalTime.MAX : LocalTime.ofNanoOfDay(nanos);
     }
 
+    // The opposite of localTimeFromNanos: LocalTime.MAX is written as 24:00:00, so a 24:00:00 that was read is
+    // written back unchanged. Other values are truncated to microseconds.
+    static long localTimeToMicros(LocalTime time) {
+        return LocalTime.MAX.equals(time) ? TimeUnit.DAYS.toMicros(1)
+                                          : TimeUnit.NANOSECONDS.toMicros(time.toNanoOfDay());
+    }
+
     static long timeTzToNanos(long timeBits) {
         return TimeUnit.MICROSECONDS.toNanos(timeBits >> 24); // High 40 bits are micros
     }
