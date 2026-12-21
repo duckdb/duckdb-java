@@ -11,7 +11,7 @@ public class DuckDBTime extends DuckDBTimestamp {
     }
 
     public DuckDBTime(LocalTime lt) {
-        super(TimeUnit.NANOSECONDS.toMicros(lt.toNanoOfDay()));
+        super(localTimeToMicros(lt));
     }
 
     private static long timeToMillis(Time time) {
