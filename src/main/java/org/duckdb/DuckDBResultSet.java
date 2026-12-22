@@ -261,10 +261,6 @@ public class DuckDBResultSet implements ResultSet {
             return null;
         }
 
-        if (meta.column_types[columnIndex - 1] == DuckDBColumnType.INTERVAL) {
-            // DuckDB's own text, without building a DuckDBInterval that would be thrown away
-            return castToString(columnIndex);
-        }
         Object res = getObject(columnIndex);
         if (res == null) {
             return null;

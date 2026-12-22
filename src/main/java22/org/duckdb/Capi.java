@@ -2474,6 +2474,19 @@ final class Capi {
         }
     }
 
+    private static final class H_duckdb_v2_value_create_interval {
+        static final MethodHandle MH = Ffm.downcall(
+            "duckdb_v2_value_create_interval", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+    }
+
+    static int duckdb_v2_value_create_interval(MemorySegment a0, MemorySegment a1, MemorySegment a2, MemorySegment a3) {
+        try {
+            return (int) H_duckdb_v2_value_create_interval.MH.invokeExact(a0, a1, a2, a3);
+        } catch (Throwable t) {
+            throw rethrow(t);
+        }
+    }
+
     private static final class H_duckdb_v2_value_create_list {
         static final MethodHandle MH =
             Ffm.downcall("duckdb_v2_value_create_list",
@@ -2659,19 +2672,6 @@ final class Capi {
     static int duckdb_v2_value_create_uuid(MemorySegment a0, MemorySegment a1, MemorySegment a2, MemorySegment a3) {
         try {
             return (int) H_duckdb_v2_value_create_uuid.MH.invokeExact(a0, a1, a2, a3);
-        } catch (Throwable t) {
-            throw rethrow(t);
-        }
-    }
-
-    private static final class H_duckdb_v2_value_create_interval {
-        static final MethodHandle MH = Ffm.downcall(
-            "duckdb_v2_value_create_interval", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
-    }
-
-    static int duckdb_v2_value_create_interval(MemorySegment a0, MemorySegment a1, MemorySegment a2, MemorySegment a3) {
-        try {
-            return (int) H_duckdb_v2_value_create_interval.MH.invokeExact(a0, a1, a2, a3);
         } catch (Throwable t) {
             throw rethrow(t);
         }

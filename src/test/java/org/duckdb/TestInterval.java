@@ -51,8 +51,8 @@ public class TestInterval {
             values.add(new long[] {random.nextInt(), random.nextInt(), random.nextLong()});
         }
         try (Connection conn = DriverManager.getConnection(JDBC_URL);
-             PreparedStatement ps =
-                 conn.prepareStatement("SELECT to_months(?::INT) + to_days(?::INT) + to_microseconds(?::BIGINT)")) {
+             PreparedStatement ps = conn.prepareStatement(
+                 "SELECT (to_months(?::INT) + to_days(?::INT) + to_microseconds(?::BIGINT))::VARCHAR")) {
             for (long[] v : values) {
                 ps.setInt(1, (int) v[0]);
                 ps.setInt(2, (int) v[1]);
