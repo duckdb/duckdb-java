@@ -237,6 +237,8 @@ public class DuckDBResultSetMetaData implements ResultSetMetaData {
             return DuckDBResultSet.DuckDBBlobResult.class.getName();
         case UUID:
             return UUID.class.getName();
+        case INTERVAL:
+            return DuckDBInterval.class.getName();
         case LIST:
         case ARRAY:
             return DuckDBArray.class.getName();

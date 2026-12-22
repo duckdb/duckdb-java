@@ -1147,6 +1147,7 @@ final class DuckDBCore {
         case TYPE_HUGEINT:
         case TYPE_UHUGEINT:
         case TYPE_UUID:
+        case TYPE_INTERVAL:
             return 16;
         case TYPE_DECIMAL:
             if (type == null) {
@@ -1576,6 +1577,9 @@ final class DuckDBCore {
             // Flip the first bit to make `order by uuid` same as `order by uuid::varchar`
             long upper = uuid.getMostSignificantBits() ^ Long.MIN_VALUE;
             return duckdb_v2_value_create_uuid(factory, uuid.getLeastSignificantBits(), upper);
+        } else if (param instanceof DuckDBInterval) {
+            DuckDBInterval iv = (DuckDBInterval) param;
+            return duckdb_v2_value_create_interval(factory, iv.getMonths(), iv.getDays(), iv.getMicros());
         } else if (param instanceof DuckDBMap) {
             return mapValue(connection, factory, (DuckDBMap<?, ?>) param);
         } else if (param instanceof Struct) {

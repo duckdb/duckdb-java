@@ -128,6 +128,8 @@ class DuckDBVector {
             return getBlob(idx);
         case UUID:
             return getUuid(idx);
+        case INTERVAL:
+            return getInterval(idx);
         case MAP:
             return getMap(idx);
         case LIST:
@@ -324,7 +326,19 @@ class DuckDBVector {
         if (isNull(idx)) {
             return null;
         }
+        if (isType(DuckDBColumnType.INTERVAL)) {
+            return getInterval(idx).toString();
+        }
         return varlen_data[idx].toString();
+    }
+
+    // int32 months, int32 days, int64 micros, as in duckdb_interval
+    DuckDBInterval getInterval(int idx) {
+        if (isNull(idx)) {
+            return null;
+        }
+        ByteBuffer buf = getbuf(idx, 16);
+        return new DuckDBInterval(buf.getInt(), buf.getInt(), buf.getLong());
     }
 
     Array getArray(int idx) throws SQLException {

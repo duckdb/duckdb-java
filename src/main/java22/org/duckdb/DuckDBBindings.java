@@ -1174,6 +1174,11 @@ public class DuckDBBindings {
         return FfmV2.duckdb_v2_value_create_uuid(factory, lower, upper);
     }
 
+    static ByteBuffer duckdb_v2_value_create_interval(ByteBuffer factory, int months, int days, long micros)
+        throws SQLException {
+        return FfmV2.duckdb_v2_value_create_interval(factory, months, days, micros);
+    }
+
     static ByteBuffer duckdb_v2_value_create_decimal(ByteBuffer factory, long lower, long upper, int width, int scale)
         throws SQLException {
         return FfmV2.duckdb_v2_value_create_decimal(factory, lower, upper, width, scale);
