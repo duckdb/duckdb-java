@@ -14,5 +14,9 @@
 
 #include "src/optimizer/statistics/expression/propagate_function.cpp"
 
+#include "src/optimizer/statistics/expression/propagate_lambda.cpp"
+
 #include "src/optimizer/statistics/expression/propagate_operator.cpp"
+
+#include "src/optimizer/statistics/expression/propagate_reference.cpp"
 
