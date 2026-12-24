@@ -1,5 +1,5 @@
 #ifndef DUCKDB_PATCH_VERSION
-#define DUCKDB_PATCH_VERSION "0-alpha62904"
+#define DUCKDB_PATCH_VERSION "0-alpha62934"
 #endif
 #ifndef DUCKDB_MINOR_VERSION
 #define DUCKDB_MINOR_VERSION 1
@@ -8,10 +8,10 @@
 #define DUCKDB_MAJOR_VERSION 2
 #endif
 #ifndef DUCKDB_VERSION
-#define DUCKDB_VERSION "v2.1.0-alpha62904"
+#define DUCKDB_VERSION "v2.1.0-alpha62934"
 #endif
 #ifndef DUCKDB_SOURCE_ID
-#define DUCKDB_SOURCE_ID "f4d8f30d78"
+#define DUCKDB_SOURCE_ID "4f3cd1416f"
 #endif
 #include "duckdb/function/table_function_input.hpp"
 #include "duckdb/function/table/system_functions.hpp"
