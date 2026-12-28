@@ -9,6 +9,7 @@ import java.io.Reader;
 import java.lang.reflect.InvocationTargetException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -430,7 +431,8 @@ public class DuckDBResultSet implements ResultSet {
 
     @SuppressWarnings("deprecation")
     public BigDecimal getBigDecimal(int columnIndex, int scale) throws SQLException {
-        throw new SQLFeatureNotSupportedException("getBigDecimal");
+        BigDecimal value = getBigDecimal(columnIndex);
+        return value == null ? null : value.setScale(scale, RoundingMode.HALF_UP);
     }
 
     public byte[] getBytes(int columnIndex) throws SQLException {
@@ -648,7 +650,7 @@ public class DuckDBResultSet implements ResultSet {
 
     @SuppressWarnings("deprecation")
     public BigDecimal getBigDecimal(String columnLabel, int scale) throws SQLException {
-        throw new SQLFeatureNotSupportedException("getBigDecimal");
+        return getBigDecimal(findColumn(columnLabel), scale);
     }
 
     public byte[] getBytes(String columnLabel) throws SQLException {
