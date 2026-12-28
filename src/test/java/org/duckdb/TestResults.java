@@ -154,7 +154,7 @@ public class TestResults {
             try (ResultSet rs = stmt.executeQuery("SELECT * FROM t")) {
                 rs.next();
 
-                assertThrows(() -> rs.getShort(2), IllegalArgumentException.class);
+                assertThrows(() -> rs.getShort(2), SQLException.class);
             }
         }
     }

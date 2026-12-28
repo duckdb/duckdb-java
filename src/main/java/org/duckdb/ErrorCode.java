@@ -83,6 +83,7 @@ enum ErrorCode {
     BOOLEAN_OPTION_INVALID(1901, "JdbcUtils", SQLState.INVALID_ATTRIBUTE_VALUE, "Invalid boolean option value"),
     URL_NULL(1902, "JdbcUtils", SQLState.INVALID_ATTRIBUTE_VALUE, "Invalid null URL"),
     URL_PREFIX(1903, "JdbcUtils", SQLState.INVALID_ATTRIBUTE_VALUE, "URL needs to start with jdbc:duckdb:"),
+    BIG_DECIMAL_SCALE(1904, "JdbcUtils", SQLState.NUMERIC_VALUE_OUT_OF_RANGE, "Invalid BigDecimal scale"),
     IO_ERROR(2000, "IOUtils", SQLState.CONNECTION_IO, "I/O failure"),
     IO_STREAM_ERROR(2001, "IOUtils", SQLState.CONNECTION_IO, "I/O stream failure"),
 
@@ -226,7 +227,8 @@ enum ErrorCode {
     // RESULT VECTORS
     // ------------------------------------------------------------------
     VECTOR_DECIMAL_INVALID(3200, "DuckDBVector", SQLState.DATA_EXCEPTION, "Invalid DECIMAL value"),
-    VECTOR_BCE_TEXT_INVALID(3201, "DuckDBVector", SQLState.DATA_EXCEPTION, "Invalid BCE DATE or TIMESTAMP text");
+    VECTOR_BCE_TEXT_INVALID(3201, "DuckDBVector", SQLState.DATA_EXCEPTION, "Invalid BCE DATE or TIMESTAMP text"),
+    VECTOR_NUMBER_CONVERSION(3202, "DuckDBVector", SQLState.DATA_EXCEPTION, "Value cannot be converted to a number");
 
     private final String origin;
     private final SQLState state;

@@ -9,7 +9,6 @@ import java.io.Reader;
 import java.lang.reflect.InvocationTargetException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.math.RoundingMode;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -431,8 +430,7 @@ public class DuckDBResultSet implements ResultSet {
 
     @SuppressWarnings("deprecation")
     public BigDecimal getBigDecimal(int columnIndex, int scale) throws SQLException {
-        BigDecimal value = getBigDecimal(columnIndex);
-        return value == null ? null : value.setScale(scale, RoundingMode.HALF_UP);
+        return JdbcUtils.withScale(getBigDecimal(columnIndex), scale);
     }
 
     public byte[] getBytes(int columnIndex) throws SQLException {
@@ -1290,6 +1288,15 @@ public class DuckDBResultSet implements ResultSet {
                 sqlType == DuckDBColumnType.TIMESTAMP_NS);
     }
 
+    private static BigDecimal doubleToBigDecimal(double value, DuckDBColumnType sqlType) throws SQLException {
+        try {
+            return BigDecimal.valueOf(value);
+        } catch (NumberFormatException e) { // NaN or infinity
+            throw createSQLException("Can't convert value to BigDecimal, SQL type: " + sqlType,
+                                     ErrorCode.RESULT_SET_CONVERSION, e);
+        }
+    }
+
     public <T> T getObject(int columnIndex, Class<T> type) throws SQLException {
         checkOpen();
 
@@ -1306,9 +1313,9 @@ public class DuckDBResultSet implements ResultSet {
             if (sqlType == DuckDBColumnType.DECIMAL) {
                 return type.cast(getBigDecimal(columnIndex));
             } else if (sqlType == DuckDBColumnType.FLOAT) {
-                return type.cast(BigDecimal.valueOf(getFloat(columnIndex)));
+                return type.cast(doubleToBigDecimal(getFloat(columnIndex), sqlType));
             } else if (sqlType == DuckDBColumnType.DOUBLE) {
-                return type.cast(BigDecimal.valueOf(getDouble(columnIndex)));
+                return type.cast(doubleToBigDecimal(getDouble(columnIndex), sqlType));
             } else if (sqlType == DuckDBColumnType.HUGEINT) {
                 return type.cast(new BigDecimal(getHugeint(columnIndex)));
             } else if (sqlType == DuckDBColumnType.UHUGEINT) {

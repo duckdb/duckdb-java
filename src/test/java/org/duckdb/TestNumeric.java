@@ -6,6 +6,7 @@ import static org.duckdb.test.Assertions.*;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.sql.*;
+import org.duckdb.test.Thrower;
 
 public class TestNumeric {
 
@@ -523,6 +524,7 @@ public class TestNumeric {
             }
         }
     }
+
     public static void test_bigdecimal_with_scale() throws Exception {
         try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
             try (ResultSet rs = stmt.executeQuery("SELECT CAST(1.2345 AS DECIMAL(10, 4)) AS dec, "
@@ -548,6 +550,103 @@ public class TestNumeric {
             try (ResultSet rs = stmt.executeQuery("SELECT CAST(-1.235 AS DECIMAL(10, 4))")) {
                 assertTrue(rs.next());
                 assertEquals(rs.getBigDecimal(1, 2), new BigDecimal("-1.24"));
+            }
+        }
+    }
+
+    public static void test_bigdecimal_with_scale_array() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT [1.2345, -1.2350, NULL]::DECIMAL(10, 4)[]")) {
+            assertTrue(rs.next());
+            try (ResultSet elements = rs.getArray(1).getResultSet()) {
+                assertTrue(elements.next());
+                assertEquals(elements.getBigDecimal(1, 2), new BigDecimal("1.00"));
+                assertEquals(elements.getBigDecimal(2), new BigDecimal("1.2345"));
+                assertEquals(elements.getBigDecimal(2, 3), new BigDecimal("1.235"));
+                assertEquals(elements.getBigDecimal(2, 6), new BigDecimal("1.234500"));
+                assertTrue(elements.next());
+                assertEquals(elements.getBigDecimal(2, 2), new BigDecimal("-1.24"));
+                assertFalse(elements.wasNull());
+                assertTrue(elements.next());
+                assertNull(elements.getBigDecimal(2, 2));
+                assertTrue(elements.wasNull());
+            }
+        }
+    }
+
+    public static void test_bigdecimal_with_scale_out_of_range() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT 1.5::DECIMAL(3, 1)")) {
+            assertTrue(rs.next());
+            for (int scale : new int[] {Integer.MAX_VALUE, Integer.MIN_VALUE}) {
+                try {
+                    rs.getBigDecimal(1, scale);
+                    fail("Expected an SQLException for the scale " + scale);
+                } catch (SQLException e) {
+                    assertEquals(e.getErrorCode(), ErrorCode.BIG_DECIMAL_SCALE.getCode());
+                    assertEquals(e.getSQLState(), SQLState.NUMERIC_VALUE_OUT_OF_RANGE.getCode());
+                }
+            }
+        }
+    }
+
+    private static void assertConversionFails(Thrower getter, ErrorCode expected) throws Exception {
+        SQLException e = captureSQLException(getter);
+        assertEquals(e.getErrorCode(), expected.getCode());
+        assertEquals(e.getSQLState(), SQLState.DATA_EXCEPTION.getCode());
+        assertTrue(e.getCause() instanceof NumberFormatException);
+    }
+
+    public static void test_numeric_getters_invalid_number() throws Exception {
+        ErrorCode code = ErrorCode.VECTOR_NUMBER_CONVERSION;
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            for (String value : new String[] {"'duck'", "''", "TRUE", "DATE '2020-01-01'"}) {
+                try (ResultSet rs = stmt.executeQuery("SELECT " + value + " AS col")) {
+                    assertTrue(rs.next());
+                    assertConversionFails(() -> rs.getByte(1), code);
+                    assertConversionFails(() -> rs.getShort(1), code);
+                    assertConversionFails(() -> rs.getInt(1), code);
+                    assertConversionFails(() -> rs.getLong(1), code);
+                    assertConversionFails(() -> rs.getFloat(1), code);
+                    assertConversionFails(() -> rs.getDouble(1), code);
+                    assertConversionFails(() -> rs.getBigDecimal(1), code);
+                    assertConversionFails(() -> rs.getBigDecimal(1, 2), code);
+                    assertConversionFails(() -> rs.getBigDecimal("col"), code);
+                    assertConversionFails(() -> ((DuckDBResultSet) rs).getHugeint(1), code);
+                }
+            }
+            // out of range for the target type
+            try (ResultSet rs = stmt.executeQuery("SELECT '300', '42'")) {
+                assertTrue(rs.next());
+                assertConversionFails(() -> rs.getByte(1), code);
+                assertEquals(rs.getShort(1), (short) 300);
+                assertEquals(rs.getByte(2), (byte) 42);
+                assertEquals(rs.getInt(2), 42);
+                assertEquals(rs.getLong(2), 42L);
+                assertEquals(rs.getBigDecimal(2), new BigDecimal("42"));
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT ['duck']")) {
+                assertTrue(rs.next());
+                try (ResultSet elements = rs.getArray(1).getResultSet()) {
+                    assertTrue(elements.next());
+                    assertConversionFails(() -> elements.getInt(2), code);
+                    assertConversionFails(() -> elements.getBigDecimal(2), code);
+                }
+            }
+        }
+    }
+
+    public static void test_bigdecimal_nan_and_infinity() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            for (String type : new String[] {"FLOAT", "DOUBLE"}) {
+                for (String value : new String[] {"nan", "inf", "-inf"}) {
+                    try (ResultSet rs = stmt.executeQuery("SELECT '" + value + "'::" + type)) {
+                        assertTrue(rs.next());
+                        assertConversionFails(() -> rs.getBigDecimal(1), ErrorCode.VECTOR_NUMBER_CONVERSION);
+                        assertConversionFails(() -> rs.getBigDecimal(1, 2), ErrorCode.VECTOR_NUMBER_CONVERSION);
+                        assertConversionFails(() -> rs.getObject(1, BigDecimal.class), ErrorCode.RESULT_SET_CONVERSION);
+                    }
+                }
             }
         }
     }
