@@ -3,6 +3,7 @@ package org.duckdb;
 import static org.duckdb.test.Assertions.*;
 
 import java.math.BigDecimal;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 
 /**
@@ -108,7 +109,9 @@ public class TestGeneratedKeysResultSet {
         assertEquals(rs.getDouble(4), 4.5, 0.0001);
         assertEquals(rs.getDouble("ratio"), 4.5, 0.0001);
         assertEquals(rs.getBigDecimal(5), new BigDecimal("1.2"));
-        assertEquals(rs.getBigDecimal(5, 2), new BigDecimal("1.2"));
+        assertEquals(rs.getBigDecimal(5, 2), new BigDecimal("1.20"));
+        assertEquals(rs.getBigDecimal("dec", 0), new BigDecimal("1"));
+        assertEquals(rs.getBigDecimal(1, 2), new BigDecimal("1.00"));
         assertEquals(rs.getObject(1), 1L);
         assertEquals(rs.getObject("name"), "duck");
         assertEquals(rs.getBytes(2), "duck".getBytes());
@@ -120,6 +123,20 @@ public class TestGeneratedKeysResultSet {
 
         assertFalse(rs.next());
         rs.close();
+    }
+
+    public static void test_generated_keys_resultset_invalid_big_decimal() throws Exception {
+        Object[][] rows = {{"duck", Double.NaN, Float.POSITIVE_INFINITY, "1.25"}};
+        try (ResultSet rs = new DuckDBGeneratedKeysResultSet(meta("name", "nan", "inf", "num"), rows)) {
+            assertTrue(rs.next());
+            for (int i = 1; i <= 3; i++) {
+                int col = i;
+                SQLException e = captureSQLException(() -> rs.getBigDecimal(col));
+                assertEquals(e.getErrorCode(), ErrorCode.GENERATED_KEYS_CONVERSION.getCode());
+                assertThrows(() -> rs.getBigDecimal(col, 2), SQLException.class);
+            }
+            assertEquals(rs.getBigDecimal(4), new BigDecimal("1.25"));
+        }
     }
 
     public static void test_generated_keys_resultset_null_handling() throws Exception {

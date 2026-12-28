@@ -131,9 +131,9 @@ public class DuckDBArrayResultSet implements ResultSet {
     @SuppressWarnings("deprecation")
     public BigDecimal getBigDecimal(int columnIndex, int scale) throws SQLException {
         if (columnIndex == 1) {
-            return BigDecimal.valueOf(getIndexColumnValue());
+            return JdbcUtils.withScale(BigDecimal.valueOf(getIndexColumnValue()), scale);
         }
-        return getValue(columnIndex, vector::getBigDecimal);
+        return JdbcUtils.withScale(getValue(columnIndex, vector::getBigDecimal), scale);
     }
 
     @Override

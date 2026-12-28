@@ -5,6 +5,8 @@ import static org.duckdb.DuckDBDriver.MEMORY_DB;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.SQLException;
 import java.util.Properties;
 
@@ -20,6 +22,19 @@ final class JdbcUtils {
                                      ErrorCode.UNWRAP_FAILED);
         }
         return (T) obj;
+    }
+
+    /** Sets the scale of a value that is read with {@code getBigDecimal(column, scale)}, rounds half up. */
+    static BigDecimal withScale(BigDecimal value, int scale) throws SQLException {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return value.setScale(scale, RoundingMode.HALF_UP);
+        } catch (ArithmeticException e) {
+            throw createSQLException("Cannot set the scale of a BigDecimal value to " + scale,
+                                     ErrorCode.BIG_DECIMAL_SCALE, e);
+        }
     }
 
     static String removeOption(Properties props, String opt) {

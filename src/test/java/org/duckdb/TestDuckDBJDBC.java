@@ -3058,10 +3058,10 @@ public class TestDuckDBJDBC {
                                   TestAppenderCollection2D.class, TestAppenderComposite.class, TestAppenderQuery.class,
                                   TestBatch.class, TestBindings.class, TestChunkedResult.class, TestClosure.class,
                                   TestGeneratedKeysResultSet.class, TestJfrEvents.class, TestMetadata.class,
-                                  TestNoLib.class, TestSpatial.class, TestParameterMetadata.class, TestPrepare.class,
-                                  TestResults.class, TestScalarFunctions.class, TestSessionInit.class,
-                                  TestTableFunctions.class, TestTimestamp.class, TestVariant.class,
-                                  TestErrorCodes.class, TestWideDecimal.class, TestInterval.class);
+                                  TestNoLib.class, TestNumeric.class, TestSpatial.class, TestParameterMetadata.class,
+                                  TestPrepare.class, TestResults.class, TestScalarFunctions.class,
+                                  TestSessionInit.class, TestTableFunctions.class, TestTimestamp.class,
+                                  TestVariant.class, TestErrorCodes.class, TestWideDecimal.class, TestInterval.class);
         }
         System.exit(statusCode);
     }

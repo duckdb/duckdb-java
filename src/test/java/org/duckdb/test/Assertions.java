@@ -1,5 +1,6 @@
 package org.duckdb.test;
 
+import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.ListIterator;
@@ -97,6 +98,10 @@ public class Assertions {
             return e;
         }
         throw new Exception("Expected to throw " + exception.getName() + ", but no exception thrown");
+    }
+
+    public static SQLException captureSQLException(Thrower thrower) throws Exception {
+        return (SQLException) assertThrows(SQLException.class, thrower);
     }
 
     // Asserts we are either throwing the correct exception, or not throwing at all

@@ -148,10 +148,15 @@ public class DuckDBGeneratedKeysResultSet implements ResultSet {
         if (value instanceof BigDecimal) {
             return (BigDecimal) value;
         }
-        if (value instanceof Number) {
-            return BigDecimal.valueOf(((Number) value).doubleValue());
+        try {
+            if (value instanceof Number) {
+                return BigDecimal.valueOf(((Number) value).doubleValue());
+            }
+            return new BigDecimal(value.toString());
+        } catch (NumberFormatException e) {
+            throw createSQLException("Can't convert value to BigDecimal " + value.getClass(),
+                                     ErrorCode.GENERATED_KEYS_CONVERSION, e);
         }
-        return new BigDecimal(value.toString());
     }
 
     private Number numberValue(int columnIndex) throws SQLException {
@@ -172,7 +177,7 @@ public class DuckDBGeneratedKeysResultSet implements ResultSet {
     @Override
     @SuppressWarnings("deprecation")
     public BigDecimal getBigDecimal(int columnIndex, int scale) throws SQLException {
-        return getBigDecimal(columnIndex);
+        return JdbcUtils.withScale(getBigDecimal(columnIndex), scale);
     }
 
     @Override
@@ -307,7 +312,7 @@ public class DuckDBGeneratedKeysResultSet implements ResultSet {
     @Override
     @SuppressWarnings("deprecation")
     public BigDecimal getBigDecimal(String columnLabel, int scale) throws SQLException {
-        return getBigDecimal(findColumnIndex(columnLabel));
+        return getBigDecimal(findColumnIndex(columnLabel), scale);
     }
 
     @Override

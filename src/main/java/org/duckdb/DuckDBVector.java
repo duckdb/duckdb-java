@@ -24,6 +24,7 @@ import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -271,7 +272,7 @@ class DuckDBVector {
             }
         }
         Object o = getObject(idx);
-        return new BigDecimal(o.toString());
+        return parseNumber(o, "BigDecimal", BigDecimal::new);
     }
 
     OffsetDateTime getOffsetDateTime(int idx) throws SQLException {
@@ -538,7 +539,7 @@ class DuckDBVector {
         if (o instanceof Number) {
             return ((Number) o).longValue();
         }
-        return Long.parseLong(o.toString());
+        return parseNumber(o, "long", Long::parseLong);
     }
 
     int getInt(int idx) throws SQLException {
@@ -552,7 +553,7 @@ class DuckDBVector {
         if (o instanceof Number) {
             return ((Number) o).intValue();
         }
-        return Integer.parseInt(o.toString());
+        return parseNumber(o, "int", Integer::parseInt);
     }
 
     short getUint8(int idx) throws SQLException {
@@ -609,7 +610,7 @@ class DuckDBVector {
         if (o instanceof Number) {
             return ((Number) o).doubleValue();
         }
-        return Double.parseDouble(o.toString());
+        return parseNumber(o, "double", Double::parseDouble);
     }
 
     byte getByte(int idx) throws SQLException {
@@ -623,7 +624,7 @@ class DuckDBVector {
         if (o instanceof Number) {
             return ((Number) o).byteValue();
         }
-        return Byte.parseByte(o.toString());
+        return parseNumber(o, "byte", Byte::parseByte);
     }
 
     short getShort(int idx) throws SQLException {
@@ -637,7 +638,7 @@ class DuckDBVector {
         if (o instanceof Number) {
             return ((Number) o).shortValue();
         }
-        return Short.parseShort(o.toString());
+        return parseNumber(o, "short", Short::parseShort);
     }
 
     BigInteger getHugeint(int idx) throws SQLException {
@@ -653,7 +654,7 @@ class DuckDBVector {
             return new BigInteger(buf_res);
         }
         Object o = getObject(idx);
-        return new BigInteger(o.toString());
+        return parseNumber(o, "BigInteger", BigInteger::new);
     }
 
     BigInteger getUhugeint(int idx) throws SQLException {
@@ -669,7 +670,7 @@ class DuckDBVector {
             return new BigInteger(1, buf_res);
         }
         Object o = getObject(idx);
-        return new BigInteger(o.toString());
+        return parseNumber(o, "BigInteger", BigInteger::new);
     }
 
     float getFloat(int idx) throws SQLException {
@@ -683,7 +684,16 @@ class DuckDBVector {
         if (o instanceof Number) {
             return ((Number) o).floatValue();
         }
-        return Float.parseFloat(o.toString());
+        return parseNumber(o, "float", Float::parseFloat);
+    }
+
+    private <T> T parseNumber(Object value, String targetType, Function<String, T> parser) throws SQLException {
+        try {
+            return parser.apply(value.toString());
+        } catch (NumberFormatException e) {
+            throw createSQLException("Can't convert value to " + targetType + ", SQL type: " + duckdb_type,
+                                     ErrorCode.VECTOR_NUMBER_CONVERSION, e);
+        }
     }
 
     private boolean isType(DuckDBColumnType columnType) {
