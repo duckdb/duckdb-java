@@ -523,4 +523,32 @@ public class TestNumeric {
             }
         }
     }
+    public static void test_bigdecimal_with_scale() throws Exception {
+        try (Connection conn = DriverManager.getConnection(JDBC_URL); Statement stmt = conn.createStatement()) {
+            try (ResultSet rs = stmt.executeQuery("SELECT CAST(1.2345 AS DECIMAL(10, 4)) AS dec, "
+                                                  + "CAST(42 AS INTEGER) AS int, "
+                                                  + "CAST(3.14159 AS DOUBLE) AS dbl, "
+                                                  + "CAST(NULL AS DECIMAL(10, 4)) AS nulldec")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getBigDecimal(1), new BigDecimal("1.2345"));
+                assertEquals(rs.getBigDecimal(1, 4), new BigDecimal("1.2345"));
+                assertEquals(rs.getBigDecimal(1, 2), new BigDecimal("1.23"));
+                assertEquals(rs.getBigDecimal(1, 3), new BigDecimal("1.235"));
+                assertEquals(rs.getBigDecimal(1, 6), new BigDecimal("1.234500"));
+                assertEquals(rs.getBigDecimal(1, 0), new BigDecimal("1"));
+                assertEquals(rs.getBigDecimal(1, -1), new BigDecimal("0E+1"));
+                assertEquals(rs.getBigDecimal("dec", 2), new BigDecimal("1.23"));
+                assertEquals(rs.getBigDecimal(2, 2), new BigDecimal("42.00"));
+                assertEquals(rs.getBigDecimal(3, 2), new BigDecimal("3.14"));
+                assertEquals(rs.getBigDecimal(3, 5), new BigDecimal("3.14159"));
+                assertNull(rs.getBigDecimal(4));
+                assertNull(rs.getBigDecimal(4, 2));
+                assertTrue(rs.wasNull());
+            }
+            try (ResultSet rs = stmt.executeQuery("SELECT CAST(-1.235 AS DECIMAL(10, 4))")) {
+                assertTrue(rs.next());
+                assertEquals(rs.getBigDecimal(1, 2), new BigDecimal("-1.24"));
+            }
+        }
+    }
 }
